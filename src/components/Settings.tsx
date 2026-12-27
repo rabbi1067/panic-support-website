@@ -9,6 +9,7 @@ import { THEMES, useAppearance, type Theme } from '../context/AppearanceContext'
 import { useLanguage, type StringKey } from '../i18n/LanguageContext';
 import {
   exportUserData,
+  exportUserDataV2,
   getUserDoc,
   importUserDataV2,
   setUserDoc,
@@ -20,6 +21,7 @@ import {
 // importUserDataV2() restores from.
 import {
   DATA_SCOPE_CHANGED_EVENT,
+  clearLocalData,
   validateBackup,
 } from '../lib/dataStores';
 import type { PlanDoc, SupportMessageTemplate, TrustedContact } from '../types';
@@ -88,7 +90,6 @@ import {
   GhostButton,
   PageHeader,
   PrimaryButton,
-  SafetyNote,
   Screen,
   Switch,
 } from './ui';
@@ -109,6 +110,23 @@ const THEME_SWATCH: Record<Theme, { bg: string; accent: string; labelKey: String
   midnight: { bg: '#0c1424', accent: '#7fb0dd', labelKey: 'theme.midnight' },
 };
 
+/** Friendly names for on-device stores an export can fail to read (PR #372). */
+const LOCAL_STORE_LABELS: Record<string, [string, string]> = {
+  dailyCheckinsLocal: ['daily check-ins', 'দৈনিক চেক-ইন'],
+  dramaReflections: ['Drama reflections', 'ড্রামা প্রতিফলন'],
+  dramaRecent: ['recent Drama items', 'সাম্প্রতিক ড্রামা আইটেম'],
+  journalDraft: ['journal draft', 'জার্নালের খসড়া'],
+  guestSafetyPlan: ['safety plan', 'নিরাপত্তা পরিকল্পনা'],
+  trustedContactsLocal: ['trusted contacts', 'বিশ্বস্ত যোগাযোগ'],
+  supportMessagesLocal: ['saved support messages', 'সংরক্ষিত সহায়তার বার্তা'],
+  emergencyContacts: ['emergency contacts', 'জরুরি যোগাযোগ'],
+  learningProgress: ['learning progress', 'শেখার অগ্রগতি'],
+  checkinReminder: ['check-in reminder', 'চেক-ইন রিমাইন্ডার'],
+  routineItems: ['routine items', 'রুটিন তালিকা'],
+  routineLog: ['routine log', 'রুটিন লগ'],
+  toolbox: ['toolbox', 'টুলবক্স'],
+};
+
 interface ImportPreviewState {
   /** Raw parsed backup file, handed unchanged to importUserDataV2. */
   data: unknown;
@@ -116,26 +134,22 @@ interface ImportPreviewState {
   localStores: string[];
 }
 
-function SettingsSectionHeading({
-  id,
-  title,
-  sub,
-}: {
-  id: string;
-  title: string;
-  sub: string;
-}) {
+function SettingsSectionHeading({ id, title }: { id: string; title: string }) {
   return (
     <div id={id} className="scroll-mt-24 px-1 pt-2 first:pt-0">
       <h2 className="font-display text-xl font-medium leading-snug text-mist-50">
         {title}
       </h2>
-      <p className="mt-1 text-sm leading-relaxed text-mist-400">{sub}</p>
     </div>
   );
 }
 
-export default function Settings() {
+export default function Settings({
+  onSignIn,
+}: {
+  /** Guest state: where the account card's Sign-in button goes. */
+  onSignIn?: () => void;
+} = {}) {
   const { user, logOut, updateNickname, deleteAccount } = useAuth();
   const { theme, fontSize, setTheme, setFontSize } = useAppearance();
   const { t, tr, language } = useLanguage();
@@ -149,6 +163,24 @@ export default function Settings() {
   const [sync, setSync] = useState(() => Boolean(uid) && getSyncPref());
   const [syncActionError, setSyncActionError] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError('');
+    try {
+      await logOut();
+    } catch {
+      setSigningOut(false);
+      setSignOutError(
+        tr(
+          'Sign-out did not finish. Check your connection and try again.',
+          'সাইন আউট শেষ হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।',
+        ),
+      );
+    }
+  };
   const modelInputRef = useRef<HTMLInputElement>(null);
   const modelDirtyRef = useRef(false);
   const [chatProvider, setChatProviderState] = useState<ChatProvider>(() =>
@@ -165,12 +197,19 @@ export default function Settings() {
   const [contactName, setContactName] = useState('');
   const [contactRelation, setContactRelation] = useState('');
   const [contactPhone, setContactPhone] = useState('');
+  const [contactWhatsApp, setContactWhatsApp] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [contactMessage, setContactMessage] = useState('');
   const [editingContactId, setEditingContactId] = useState<string | null>(null);
   const [contactBusy, setContactBusy] = useState(false);
   const [contactsStatus, setContactsStatus] = useState('');
   const [contactsError, setContactsError] = useState('');
+  // Which contact field contactsError belongs to ('phone-or-email' marks
+  // both), so it is announced with the field via aria-invalid +
+  // aria-describedby; null for save/remove failures (plain alert).
+  const [contactsErrorField, setContactsErrorField] = useState<
+    'name' | 'phone-or-email' | 'email' | null
+  >(null);
 
   // Reusable custom support messages for trusted circle outreach
   const [customMessages, setCustomMessages] = useState<SupportMessageTemplate[]>([]);
@@ -276,6 +315,7 @@ export default function Settings() {
     setContactName('');
     setContactRelation('');
     setContactPhone('');
+    setContactWhatsApp('');
     setContactEmail('');
     setContactMessage('');
     setEditingContactId(null);
@@ -505,7 +545,7 @@ export default function Settings() {
       ? fresh.time
       : DEFAULT_REMINDER.time;
     saveCheckInReminder({ enabled: true, time });
-    setReminderMsg(tr('Daily check-in reminder is on. It fires from an open tab and can arrive a little late.', 'দৈনিক চেক-ইন রিমাইন্ডার চালু হয়েছে। এটি খোলা ট্যাব থেকে আসে এবং কিছুটা দেরি হতে পারে।'));
+    setReminderMsg(tr('Reminder on. Open tab only; may be late.', 'রিমাইন্ডার চালু। শুধু খোলা ট্যাব; দেরি হতে পারে।'));
   };
 
   const changeReminderTime = (time: string) => {
@@ -519,7 +559,7 @@ export default function Settings() {
   const saveKey = async () => {
     const trimmed = key.trim();
     if (!trimmed) return;
-    setStoredKey(trimmed); // writes + broadcasts to AI chat etc.
+    await setStoredKey(trimmed); // encrypts at rest + broadcasts
     setKey('');
     setKeySaved(true);
     setSyncActionError('');
@@ -562,7 +602,7 @@ export default function Settings() {
         return;
       }
     }
-    setStoredKey('');
+    await setStoredKey('');
     setKeySaved(false);
   };
 
@@ -650,6 +690,23 @@ export default function Settings() {
     }
   };
 
+  const failContactField = (
+    field: 'name' | 'phone-or-email' | 'email',
+    message: string,
+  ) => {
+    setContactsError(message);
+    setContactsErrorField(field);
+    document
+      .getElementById(
+        field === 'name'
+          ? 'settings-contact-name'
+          : field === 'email'
+            ? 'settings-contact-email'
+            : 'settings-contact-phone',
+      )
+      ?.focus();
+  };
+
   const resetContactForm = () => {
     setEditingContactId(null);
     setContactName('');
@@ -658,15 +715,18 @@ export default function Settings() {
     setContactEmail('');
     setContactMessage('');
     setContactsError('');
+    setContactsErrorField(null);
   };
 
   const startEditContact = (contact: TrustedContact) => {
     setContactsError('');
+    setContactsErrorField(null);
     setContactsStatus('');
     setEditingContactId(contact.id);
     setContactName(contact.name);
     setContactRelation(contact.relation ?? '');
     setContactPhone(contact.phone ?? '');
+    setContactWhatsApp(contact.whatsapp ?? '');
     setContactEmail(contact.email ?? '');
     setContactMessage(contact.message ?? '');
   };
@@ -674,20 +734,21 @@ export default function Settings() {
   const saveContactForm = async () => {
     if (contactBusy) return;
     setContactsError('');
+    setContactsErrorField(null);
     setContactsStatus('');
     if (!contactName.trim()) {
-      setContactsError(tr('Please enter the person’s name.', 'অনুগ্রহ করে ব্যক্তির নাম লিখুন।'));
+      failContactField('name', tr('Please enter the person’s name.', 'অনুগ্রহ করে ব্যক্তির নাম লিখুন।'));
       return;
     }
-    if (!contactPhone.trim() && !contactEmail.trim()) {
-      setContactsError(tr('Please add a phone/WhatsApp number or an email address.', 'অনুগ্রহ করে ফোন/WhatsApp নম্বর বা ইমেইল ঠিকানা যোগ করুন।'));
+    if (!contactPhone.trim() && !contactWhatsApp.trim() && !contactEmail.trim()) {
+      failContactField('phone-or-email', tr('Please add a phone, WhatsApp number, or email address.', 'অনুগ্রহ করে ফোন, WhatsApp নম্বর বা ইমেইল ঠিকানা যোগ করুন।'));
       return;
     }
     if (
       contactEmail.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())
     ) {
-      setContactsError(tr(`Check this email address: ${contactEmail.trim()}`, `এই ইমেইল ঠিকানাটি দেখে নিন: ${contactEmail.trim()}`));
+      failContactField('email', tr(`Check this email address: ${contactEmail.trim()}`, `এই ইমেইল ঠিকানাটি দেখে নিন: ${contactEmail.trim()}`));
       return;
     }
     const updatedContact: TrustedContact = {
@@ -695,6 +756,7 @@ export default function Settings() {
       name: contactName.trim(),
       ...(contactRelation.trim() ? { relation: contactRelation.trim() } : {}),
       ...(contactPhone.trim() ? { phone: contactPhone.trim() } : {}),
+      ...(contactWhatsApp.trim() ? { whatsapp: contactWhatsApp.trim() } : {}),
       ...(contactEmail.trim() ? { email: contactEmail.trim() } : {}),
       ...(contactMessage.trim() ? { message: contactMessage.trim() } : {}),
     };
@@ -1009,13 +1071,15 @@ export default function Settings() {
   };
 
   const doExport = async () => {
-    if (!uid || exportBusy) return;
+    // Guests export their on-device (registry) data too; uid null
+    // exports local stores only, no account records.
+    if (exportBusy) return;
     setExportBusy(true);
     setExportError('');
     setExportMsg('');
     let url = '';
     try {
-      const data = await exportUserData(uid);
+      const data = await exportUserDataV2(uid);
       const blob = new Blob([JSON.stringify(data, null, 2)], {
         type: 'application/json',
       });
@@ -1026,11 +1090,30 @@ export default function Settings() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setExportMsg(tr('Downloaded your data as JSON.', 'আপনার ডেটা JSON হিসেবে ডাউনলোড হয়েছে।'));
-      window.setTimeout(() => setExportMsg(''), 3000);
+      const warnings = (data as { exportWarnings?: string[] }).exportWarnings;
+      if (warnings?.length) {
+        // Partial export: name what is missing instead of plain success.
+        const missing = warnings
+          .map((id) => {
+            const label = LOCAL_STORE_LABELS[id];
+            return label ? tr(label[0], label[1]) : id;
+          })
+          .join(', ');
+        setExportError(
+          tr(
+            `Your backup was downloaded, but some on-device data could not be read and was left out: ${missing}. The rest of your data is in the file.`,
+            `আপনার ব্যাকআপ ডাউনলোড হয়েছে, কিন্তু ডিভাইসের কিছু ডেটা পড়া যায়নি তাই বাদ পড়েছে: ${missing}। বাকি ডেটা ফাইলে আছে।`,
+          ),
+        );
+      } else {
+        setExportMsg(tr('Downloaded your data as JSON.', 'আপনার ডেটা JSON হিসেবে ডাউনলোড হয়েছে।'));
+        window.setTimeout(() => setExportMsg(''), 3000);
+      }
     } catch {
       setExportError(
-        tr('Your data could not be exported. Please check your connection and try again.', 'আপনার ডেটা রপ্তানি করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।'),
+        uid
+          ? tr('Your data could not be exported. Please check your connection and try again.', 'আপনার ডেটা রপ্তানি করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।')
+          : tr('Your guest data could not be exported. Please try again.', 'আপনার অতিথি ডেটা রপ্তানি করা যায়নি। আবার চেষ্টা করুন।'),
       );
     } finally {
       if (url) URL.revokeObjectURL(url);
@@ -1108,7 +1191,9 @@ export default function Settings() {
     data: unknown,
     allowResurrectDeleted: boolean,
   ): Promise<boolean> => {
-    if (!uid || exportBusy) return false;
+    // Guests restore on-device data only; account records in a
+    // backup are not restored without signing in (preview says so).
+    if (exportBusy) return false;
     const forUid = uid;
     setExportBusy(true);
     setExportError('');
@@ -1121,17 +1206,26 @@ export default function Settings() {
       const countsText = Object.entries(result.counts)
         .map(([k, v]) => `${k}: ${v}`)
         .join(', ');
-      const parts = [
-        tr(
-          `Restored ${total} records (${countsText || 'no account records'}).`,
-          `${total}টি রেকর্ড ফিরিয়ে আনা হয়েছে (${countsText || 'অ্যাকাউন্টের কোনো রেকর্ড নেই'})।`,
-        ),
-      ];
+      const parts: string[] = forUid
+        ? [
+            tr(
+              `Restored ${total} records (${countsText || 'no account records'}).`,
+              `${total}টি রেকর্ড ফিরিয়ে আনা হয়েছে (${countsText || 'অ্যাকাউন্টের কোনো রেকর্ড নেই'})।`,
+            ),
+          ]
+        : [];
       if (result.localStores.length > 0) {
         parts.push(
           tr(
             `Restored on-device data: ${result.localStores.join(', ')}.`,
             `ডিভাইসের ডেটা ফিরিয়ে আনা হয়েছে: ${result.localStores.join(', ')}।`,
+          ),
+        );
+      } else if (!forUid) {
+        parts.push(
+          tr(
+            'No on-device guest data was in that backup, so nothing was restored. Account records in a backup need sign-in to restore.',
+            'ওই ব্যাকআপে ডিভাইসের অতিথি ডেটা ছিল না, তাই কিছুই ফিরিয়ে আনা হয়নি। ব্যাকআপের অ্যাকাউন্ট রেকর্ড ফিরিয়ে আনতে সাইন ইন লাগবে।',
           ),
         );
       }
@@ -1164,13 +1258,24 @@ export default function Settings() {
           setCustomMessages(list);
         }
       });
-      void loadSafetyPlan(forUid);
+      if (forUid) {
+        void loadSafetyPlan(forUid);
+      } else {
+        const plan = loadGuestSafetyPlan();
+        setSteps(plan.steps);
+        setContacts(plan.contacts);
+        setEmergency(plan.emergency);
+      }
       setReminder(readCheckInReminder());
       notifySettingsChanged();
       return true;
     } catch {
       if (uidRef.current === forUid) {
-        setExportError(tr('Restore failed part-way. Check your connection and try again — restoring again will not duplicate records, and deleted items stay deleted unless you explicitly choose to bring them back.', 'ফিরিয়ে আনা মাঝপথে ব্যর্থ হয়েছে। সংযোগ দেখে আবার চেষ্টা করুন — আবার ফিরিয়ে আনলে রেকর্ড দ্বিগুণ হবে না, আর মোছা আইটেম মোছাই থাকবে, নিজে স্পষ্টভাবে ফিরিয়ে আনতে না চাইলে।'));
+        setExportError(
+          forUid
+            ? tr('Restore failed part-way. Check your connection and try again — restoring again will not duplicate records, and deleted items stay deleted unless you explicitly choose to bring them back.', 'ফিরিয়ে আনা মাঝপথে ব্যর্থ হয়েছে। সংযোগ দেখে আবার চেষ্টা করুন — আবার ফিরিয়ে আনলে রেকর্ড দ্বিগুণ হবে না, আর মোছা আইটেম মোছাই থাকবে, নিজে স্পষ্টভাবে ফিরিয়ে আনতে না চাইলে।')
+            : tr('Restore failed part-way. Please try again — restoring again will not duplicate records.', 'ফিরিয়ে আনা মাঝপথে ব্যর্থ হয়েছে। আবার চেষ্টা করুন — আবার ফিরিয়ে আনলে রেকর্ড দ্বিগুণ হবে না।'),
+        );
       }
       return false;
     } finally {
@@ -1269,20 +1374,33 @@ export default function Settings() {
   };
 
   const doWipe = async () => {
-    if (!uid || wipeBusy) return;
+    if (wipeBusy) return;
     const forUid = uid;
     setWipeBusy(true);
     setWipeError('');
     try {
-      await wipeUserData(forUid);
-      await clearSyncedSettings(forUid);
+      if (forUid) {
+        await wipeUserData(forUid);
+        await clearSyncedSettings(forUid);
+      } else {
+        // Guest delete-all: registry-driven wipe of the guest scope
+        // only (covers every registered guest store, present and
+        // future). Account data and device PIN/language/appearance
+        // are untouched.
+        await clearLocalData(null, { reason: 'wipe' });
+      }
     } catch {
       if (uidRef.current === forUid) {
         setWipeError(
-          tr(
-            'Delete did not finish, so some data may still remain. Please check your connection and try again.',
-            'মোছা শেষ হয়নি, তাই কিছু ডেটা এখনো থেকে যেতে পারে। সংযোগ দেখে আবার চেষ্টা করুন।',
-          ),
+          forUid
+            ? tr(
+                'Delete did not finish, so some data may still remain. Please check your connection and try again.',
+                'মোছা শেষ হয়নি, তাই কিছু ডেটা এখনো থেকে যেতে পারে। সংযোগ দেখে আবার চেষ্টা করুন।',
+              )
+            : tr(
+                'Delete did not finish, so some guest data may still remain on this device. Please try again.',
+                'মোছা শেষ হয়নি, তাই কিছু অতিথি ডেটা এই ডিভাইসে থেকে যেতে পারে। আবার চেষ্টা করুন।',
+              ),
         );
         setWipeBusy(false);
       }
@@ -1297,13 +1415,13 @@ export default function Settings() {
     // Scoped variants too: removing only the unscoped keys left the
     // signed-in account's provider/model/reminder choices behind.
     localStorage.removeItem('psw_chat_provider');
-    localStorage.removeItem(`psw_chat_provider_${forUid}`);
+    if (forUid) localStorage.removeItem(`psw_chat_provider_${forUid}`);
     localStorage.removeItem('psw_keyless_model');
-    localStorage.removeItem(`psw_keyless_model_${forUid}`);
+    if (forUid) localStorage.removeItem(`psw_keyless_model_${forUid}`);
     localStorage.removeItem(emergencyContactsStorageKey(forUid));
-    localStorage.removeItem(`psw_trusted_contacts_${forUid}`);
-    localStorage.removeItem(`psw_trusted_contacts_enc_${forUid}`);
-    localStorage.removeItem(`psw_support_messages_enc_${forUid}`);
+    localStorage.removeItem(`psw_trusted_contacts_${forUid ?? 'guest'}`);
+    localStorage.removeItem(`psw_trusted_contacts_enc_${forUid ?? 'guest'}`);
+    localStorage.removeItem(`psw_support_messages_enc_${forUid ?? 'guest'}`);
     localStorage.removeItem(reminderStorageKey(forUid));
     modelDirtyRef.current = false;
     setModel(getStoredModel());
@@ -1334,23 +1452,22 @@ export default function Settings() {
     setPendingResurrect(null);
     setKeySaved(false);
     setSync(false);
-    setSyncPref(false);
+    // Guest wipe already removed the stored pref; writing 'false'
+    // back would recreate a guest key right after deleting it.
+    if (forUid) setSyncPref(false);
     setWipeBusy(false);
     notifySettingsChanged();
   };
 
   return (
     // Settings is a form column, not a dashboard: cap it narrower than
-    // the shared max-w-7xl Screen so it stays centred beside the
-    // sidebar instead of stretching edge to edge on wide screens.
-    <Screen className="!max-w-4xl">
+    // the shared Screen so it stays centred beside the sidebar instead
+    // of stretching edge to edge, but let it grow on desktop/laptop
+    // widths so it does not float in empty space on wide screens.
+    <Screen className="!max-w-4xl xl:!max-w-5xl 2xl:!max-w-7xl">
       <PageHeader
         kicker={tr('Account', 'অ্যাকাউন্ট')}
         title={tr('Settings', 'সেটিংস')}
-        sub={tr(
-          'Appearance, AI chat options, trusted relatives/friends, safety plan, and private data controls.',
-          'থিম, AI চ্যাটের বিকল্প, বিশ্বস্ত আত্মীয়/বন্ধু, নিরাপত্তা পরিকল্পনা ও ব্যক্তিগত ডেটার নিয়ন্ত্রণ।',
-        )}
       />
 
       {/* Quick jump: one tap to each group, no long scroll-hunting. */}
@@ -1388,22 +1505,12 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-look"
             title={tr('Look & language', 'রূপ ও ভাষা')}
-            sub={tr(
-              'Theme, text size and language — applied everywhere at once.',
-              'থিম, লেখার আকার ও ভাষা — একসঙ্গে পুরো অ্যাপে প্রযোজ্য।',
-            )}
           />
           {/* Appearance */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">
+            <h3 className="mb-4 font-display text-lg text-mist-50">
               {tr('Appearance & reading', 'থিম ও পড়া')}
             </h3>
-            <p className="mb-4 text-sm leading-relaxed text-mist-400">
-              {tr(
-                'These preferences apply throughout the app and stay saved on this device.',
-                'এই পছন্দগুলো পুরো অ্যাপে প্রযোজ্য এবং এই ডিভাইসে সংরক্ষিত থাকে।',
-              )}
-            </p>
             <fieldset className="mb-5">
               <legend className="mb-2 text-sm font-medium text-mist-300">{t('theme.legend')}</legend>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1442,13 +1549,7 @@ export default function Settings() {
               </div>
             </fieldset>
             <fieldset>
-              <legend className="text-sm font-medium text-mist-300">{tr('Text size', 'লেখার আকার')}</legend>
-              <p className="mb-1.5 mt-1 text-xs leading-relaxed text-mist-400">
-                {tr(
-                  'Choose a comfortable size. Larger sizes also increase spacing.',
-                  'আরামদায়ক আকার বেছে নিন। বড় আকারে ফাঁকও বাড়ে।',
-                )}
-              </p>
+              <legend className="mb-2 text-sm font-medium text-mist-300">{tr('Text size', 'লেখার আকার')}</legend>
               <div className="grid gap-2 sm:grid-cols-3">
                 {(['normal', 'large', 'larger'] as const).map((f) => (
                   <button
@@ -1485,12 +1586,8 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-comfort"
             title={tr('Comfort & reminders', 'সান্ত্বনা ও রিমাইন্ডার')}
-            sub={tr(
-              'Optional content and a gentle daily nudge. Both stay on this device.',
-              'ঐচ্ছিক বিষয়বস্তু ও মৃদু দৈনিক মনে করিয়ে দেওয়া। দুটোই এই ডিভাইসে থাকে।',
-            )}
           />
-          {/* Islamic comfort opt-in (#125): device-local, off by default */}
+          {/* Faith/reflection chooser (#350): device-local, nothing pre-selected */}
           <IslamicComfortSettings />
 
           {/* Daily check-in reminder */}
@@ -1500,8 +1597,8 @@ export default function Settings() {
             </h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Optional and local to this device. When this tab is open in the background at your chosen time, a gentle notification invites a check-in. Nothing is sent to a server.',
-                'ঐচ্ছিক এবং শুধু এই ডিভাইসের জন্য। আপনার বেছে নেওয়া সময়ে এই ট্যাব পেছনে খোলা থাকলে একটি মৃদু নোটিফিকেশন চেক-ইনের জন্য ডাকবে। সার্ভারে কিছুই পাঠানো হয় না।',
+                'Tab open only. Nothing sent to a server.',
+                'শুধু ট্যাব খোলা থাকলে। সার্ভারে কিছু পাঠানো হয় না।',
               )}
             </p>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1532,10 +1629,6 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-privacy"
             title={tr('Privacy', 'গোপনীয়তা')}
-            sub={tr(
-              'Lock this device’s copy of the app with a PIN.',
-              'PIN দিয়ে এই ডিভাইসের অ্যাপটি লক করুন।',
-            )}
           />
           {/* PIN lock (#80): optional, device-local, off by default */}
           <PinLockSettings />
@@ -1543,20 +1636,10 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-ai"
             title={tr('AI chat', 'AI চ্যাট')}
-            sub={tr(
-              'Provider, your own key and model, and optional account sync.',
-              'প্রোভাইডার, নিজের কী ও মডেল, এবং ঐচ্ছিক অ্যাকাউন্ট সিঙ্ক।',
-            )}
           />
           {/* AI Chat Settings */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">{tr('AI chat provider', 'AI চ্যাট প্রোভাইডার')}</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-400">
-              {tr(
-                'Keyless AI works immediately with multiple free models (LLM7, Pollinations, and Offline CBT Guide). You can also add your own OpenRouter key below.',
-                'Keyless AI একাধিক ফ্রি মডেল নিয়ে সঙ্গে সঙ্গেই কাজ করে (LLM7, Pollinations ও Offline CBT Guide)। নিচে নিজের OpenRouter কী-ও যোগ করতে পারেন।',
-              )}
-            </p>
+            <h3 className="mb-3 font-display text-lg text-mist-50">{tr('AI chat provider', 'AI চ্যাট প্রোভাইডার')}</h3>
             <div
               className="mb-4 grid gap-2 sm:grid-cols-2"
               role="group"
@@ -1598,8 +1681,8 @@ export default function Settings() {
             </h4>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Stored on this device by default (or synced privately under your account if enabled). Never sent to keyless providers.',
-                'সাধারণত এই ডিভাইসেই সংরক্ষিত থাকে (চালু করলে আপনার অ্যাকাউন্টে ব্যক্তিগতভাবে সিঙ্ক হয়)। কী-ছাড়া প্রোভাইডারদের কাছে কখনো পাঠানো হয় না।',
+                'Encrypted on-device (device-only key). Synced copy is unencrypted in your account database. Never sent to keyless providers.',
+                'ডিভাইসে এনক্রিপ্ট করা (ডিভাইসের কী)। সিঙ্ক করা কপি অ্যাকাউন্ট ডাটাবেসে এনক্রিপ্ট ছাড়া থাকে। কী-ছাড়া প্রোভাইডারে কখনো পাঠানো হয় না।',
               )}
             </p>
             {keySaved ? (
@@ -1636,7 +1719,7 @@ export default function Settings() {
               </div>
             )}
 
-            <Field label={tr('OpenRouter model', 'OpenRouter মডেল')} hint={tr('Tap a free preset or enter any OpenRouter model ID.', 'ফ্রি প্রিসেটে ট্যাপ করুন বা যেকোনো OpenRouter মডেল ID লিখুন।')}>
+            <Field label={tr('OpenRouter model', 'OpenRouter মডেল')}>
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {OPENROUTER_FREE_PRESETS.map((preset) => (
                   <button
@@ -1687,8 +1770,8 @@ export default function Settings() {
                   <p className="text-sm font-medium text-mist-100">{tr('Sync key across devices', 'সব ডিভাইসে কী সিঙ্ক করুন')}</p>
                   <p className="mt-0.5 text-xs leading-relaxed text-mist-400">
                     {tr(
-                      'Stores your OpenRouter key + model under your signed-in account.',
-                      'আপনার OpenRouter কী + মডেল সাইন-ইন করা অ্যাকাউন্টে সংরক্ষণ করে।',
+                      'Stored unencrypted in your account (only you can read it). Use a spend-limited key.',
+                      'অ্যাকাউন্টে এনক্রিপ্ট ছাড়া সংরক্ষিত (শুধু আপনি পড়তে পারেন)। খরচের সীমা দেওয়া কী ব্যবহার করুন।',
                     )}
                   </p>
                 </div>
@@ -1702,8 +1785,8 @@ export default function Settings() {
               {!uid && (
                 <p className="mt-2 text-xs leading-relaxed text-mist-400">
                   {tr(
-                    'Sign in to sync your key across devices. On this device it already works without sync.',
-                    'সব ডিভাইসে কী সিঙ্ক করতে সাইন ইন করুন। এই ডিভাইসে সিঙ্ক ছাড়াই এটি কাজ করে।',
+                    'Sign in to sync your key across devices.',
+                    'সব ডিভাইসে কী সিঙ্ক করতে সাইন ইন করুন।',
                   )}
                 </p>
               )}
@@ -1717,13 +1800,7 @@ export default function Settings() {
 
           {/* Profile */}
           <Card>
-            <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Profile', 'প্রোফাইল')}</h3>
-            <p className="mb-3 text-xs leading-relaxed text-mist-400">
-              {tr(
-                'This is the name shown on your dashboard.',
-                'এই নামটিই আপনার ড্যাশবোর্ডে দেখানো হয়।',
-              )}
-            </p>
+            <h3 className="mb-3 font-display text-lg text-mist-50">{tr('Profile', 'প্রোফাইল')}</h3>
             <Field label={tr('Dashboard name', 'ড্যাশবোর্ডের নাম')}>
               <input
                 type="text"
@@ -1766,10 +1843,6 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-people"
             title={tr('People & safety', 'ব্যক্তি ও নিরাপত্তা')}
-            sub={tr(
-              'Who to reach in a hard moment, and your written safety plan.',
-              'কঠিন মুহূর্তে কার কাছে পৌঁছাবেন, এবং আপনার লেখা নিরাপত্তা পরিকল্পনা।',
-            )}
           />
           <EmergencyContacts />
           {/* Trusted Relatives & Friends */}
@@ -1779,8 +1852,8 @@ export default function Settings() {
             </h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Add family or friends to your Trusted Circle so you can call, WhatsApp, SMS, Share, or Email them in 1 tap from “Reach someone”.',
-                'পরিবার বা বন্ধুদের আপনার বিশ্বস্ত বৃত্তে যোগ করুন, যাতে “কারো সঙ্গে যোগাযোগ করুন” থেকে ১ ট্যাপে কল, WhatsApp, SMS, শেয়ার বা ইমেইল করতে পারেন।',
+                '1-tap call/message from “Reach someone”.',
+                '“কারো সঙ্গে যোগাযোগ” থেকে ১ ট্যাপে কল/বার্তা।',
               )}
             </p>
 
@@ -1788,8 +1861,8 @@ export default function Settings() {
             {trustedList.length === 0 ? (
               <p className="mb-4 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
                 {tr(
-                  'No trusted people added yet. Use the form below to add someone (for example, Mom, brother, or a close friend).',
-                  'এখনো কোনো বিশ্বস্ত ব্যক্তি যোগ করা হয়নি। নিচের ফর্ম দিয়ে কাউকে যোগ করুন (যেমন মা, ভাই বা কাছের বন্ধু)।',
+                  'No trusted people yet. Add someone below.',
+                  'এখনো কোনো বিশ্বস্ত ব্যক্তি নেই। নিচে কাউকে যোগ করুন।',
                 )}
               </p>
             ) : (
@@ -1810,7 +1883,7 @@ export default function Settings() {
                           )}
                         </p>
                         <p className="mt-0.5 break-all text-xs text-mist-400">
-                          {[c.phone, c.email].filter(Boolean).join(' · ')}
+                          {[c.phone, c.whatsapp && c.whatsapp !== c.phone ? `WhatsApp ${c.whatsapp}` : null, c.email].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -1864,6 +1937,10 @@ export default function Settings() {
                 <label className="block">
                   <span className="mb-1 block text-xs text-mist-400">{tr('Name *', 'নাম *')}</span>
                   <input
+                    id="settings-contact-name"
+                    aria-required="true"
+                    aria-invalid={contactsErrorField === 'name' ? true : undefined}
+                    aria-describedby={contactsErrorField === 'name' ? 'settings-contact-error' : undefined}
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
                     placeholder={tr('e.g. Mom, Ali', 'যেমন: মা, আলি')}
@@ -1882,9 +1959,12 @@ export default function Settings() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-xs text-mist-400">{tr('Phone / WhatsApp', 'ফোন / WhatsApp')}</span>
+                  <span className="mb-1 block text-xs text-mist-400">{tr('Phone', 'ফোন')}</span>
                   <input
+                    id="settings-contact-phone"
                     type="tel"
+                    aria-invalid={contactsErrorField === 'phone-or-email' ? true : undefined}
+                    aria-describedby={contactsErrorField === 'phone-or-email' ? 'settings-contact-error' : undefined}
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
                     placeholder={tr('e.g. +8801...', 'যেমন: +8801...')}
@@ -1894,9 +1974,24 @@ export default function Settings() {
                   />
                 </label>
                 <label className="block">
+                  <span className="mb-1 block text-xs text-mist-400">{tr('WhatsApp (if different)', 'WhatsApp (আলাদা হলে)')}</span>
+                  <input
+                    type="tel"
+                    value={contactWhatsApp}
+                    onChange={(e) => setContactWhatsApp(e.target.value)}
+                    placeholder={tr('e.g. +8801...', 'যেমন: +8801...')}
+                    aria-label={tr('Trusted contact WhatsApp number', 'বিশ্বস্ত যোগাযোগের WhatsApp নম্বর')}
+                    inputMode="tel"
+                    enterKeyHint="next"
+                  />
+                </label>
+                <label className="block">
                   <span className="mb-1 block text-xs text-mist-400">{tr('Email (optional)', 'ইমেইল (ঐচ্ছিক)')}</span>
                   <input
+                    id="settings-contact-email"
                     type="email"
+                    aria-invalid={contactsErrorField === 'email' || contactsErrorField === 'phone-or-email' ? true : undefined}
+                    aria-describedby={contactsErrorField === 'email' || contactsErrorField === 'phone-or-email' ? 'settings-contact-error' : undefined}
                     value={contactEmail}
                     onChange={(e) => setContactEmail(e.target.value)}
                     placeholder="name@example.com"
@@ -1940,7 +2035,7 @@ export default function Settings() {
                   maxLength={500}
                   value={contactMessage}
                   onChange={(e) => setContactMessage(e.target.value)}
-                  placeholder={tr("Optional personal note sent when you reach this person (e.g. Mom, I'm having a panic wave right now, please call me).", "এই ব্যক্তির সঙ্গে যোগাযোগের সময় পাঠানো ঐচ্ছিক ব্যক্তিগত নোট (যেমন: মা, আমার এখন প্যানিকের ঢেউ আসছে, দয়া করে আমাকে কল করো)।")}
+                  placeholder={tr("Optional note (e.g. Mom, please call me).", "ঐচ্ছিক নোট (যেমন: মা, আমাকে কল করো)।")}
                   aria-label={tr('Personal message for this trusted person', 'এই বিশ্বস্ত ব্যক্তির জন্য ব্যক্তিগত বার্তা')}
                 />
               </div>
@@ -1968,7 +2063,11 @@ export default function Settings() {
               </p>
             )}
             {contactsError && (
-              <p role="alert" className="mt-2 text-sm text-rosesoft-300">
+              <p
+                id="settings-contact-error"
+                role={contactsErrorField ? undefined : 'alert'}
+                className="mt-2 text-sm text-rosesoft-300"
+              >
                 {contactsError}
               </p>
             )}
@@ -1980,8 +2079,8 @@ export default function Settings() {
               </p>
               <p className="mb-3 text-xs leading-relaxed text-mist-400">
                 {tr(
-                  'Add or remove custom one-tap messages used in “Reach someone”. Built-in starters are always available too.',
-                  '“কারো সঙ্গে যোগাযোগ করুন”-এ ব্যবহৃত নিজের এক-ট্যাপ বার্তা যোগ বা সরান। তৈরি বার্তাগুলোও সবসময় থাকবে।',
+                  'Custom one-tap messages for “Reach someone”.',
+                  '“কারো সঙ্গে যোগাযোগ করুন”-এর জন্য নিজের এক-ট্যাপ বার্তা।',
                 )}
               </p>
 
@@ -2023,7 +2122,7 @@ export default function Settings() {
                     maxLength={500}
                     value={msgText}
                     onChange={(e) => setMsgText(e.target.value)}
-                    placeholder={tr('Write a message you want ready in 1 tap when reaching out…', 'পৌঁছানোর সময় ১ ট্যাপে তৈরি রাখতে চান এমন বার্তা লিখুন…')}
+                    placeholder={tr('1-tap message…', '১-ট্যাপ বার্তা…')}
                     aria-label={tr('Custom message text', 'নিজের বার্তার লেখা')}
                   />
                 </div>
@@ -2053,8 +2152,8 @@ export default function Settings() {
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Safety plan', 'নিরাপত্তা পরিকল্পনা')}</h3>
             <p className="mb-4 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Write this when calm. Add clear coping steps and emergency notes — each item is shown in full and can be edited or removed anytime.',
-                'শান্ত থাকা অবস্থায় এটি লিখুন। পরিষ্কার সামলে ওঠার ধাপ ও জরুরি নোট যোগ করুন — প্রতিটি আইটেম পুরোপুরি দেখানো হয় এবং যেকোনো সময় সম্পাদনা বা সরানো যায়।',
+                'Write this while calm.',
+                'শান্ত থাকা অবস্থায় এটি লিখুন।',
               )}
             </p>
             {planEditingPaused && (
@@ -2093,8 +2192,8 @@ export default function Settings() {
               {stepItems.length === 0 ? (
                 <p className="mb-3 rounded-2xl border border-dashed border-night-600/80 px-3 py-3 text-xs text-mist-400">
                   {tr(
-                    'No coping steps saved yet. Add your first step below or tap a quick suggestion.',
-                    'এখনো কোনো সামলে ওঠার ধাপ সংরক্ষিত নেই। নিচে প্রথম ধাপটি যোগ করুন বা দ্রুত পরামর্শে ট্যাপ করুন।',
+                    'No coping steps yet. Add one below.',
+                    'এখনো কোনো সামলে ওঠার ধাপ নেই। নিচে একটি যোগ করুন।',
                   )}
                 </p>
               ) : (
@@ -2255,8 +2354,8 @@ export default function Settings() {
               ) : (
                 <p className="mt-1.5 text-xs text-mist-400">
                   {tr(
-                    'Add people in “Trusted relatives & friends” above so they appear for 1-tap calls & messages.',
-                    'উপরে “বিশ্বস্ত আত্মীয় ও বন্ধু”-তে ব্যক্তি যোগ করুন, যাতে ১-ট্যাপ কল ও বার্তার জন্য তারা দেখা যায়।',
+                    'Add people above for 1-tap calls and messages.',
+                    '১-ট্যাপ কল ও বার্তার জন্য উপরে ব্যক্তি যোগ করুন।',
                   )}
                 </p>
               )}
@@ -2287,7 +2386,7 @@ export default function Settings() {
                     rows={2}
                     value={contacts}
                     onChange={(e) => setContacts(e.target.value)}
-                    placeholder={tr('Optional offline backup numbers or doctor name for printing.', 'ছাপার জন্য ঐচ্ছিক অফলাইন ব্যাকআপ নম্বর বা ডাক্তারের নাম।')}
+                    placeholder={tr('Backup numbers / doctor (for print).', 'ব্যাকআপ নম্বর / ডাক্তার (ছাপার জন্য)।')}
                   />
                 </div>
               )}
@@ -2424,8 +2523,8 @@ export default function Settings() {
 
             <p className="mt-2 text-xs leading-relaxed text-mist-400">
               {tr(
-                'Print and copy include your coping steps, backup contact notes, and emergency notes on this device. Your private trusted circle contacts are managed above.',
-                'ছাপা ও কপিতে এই ডিভাইসের সামলে ওঠার ধাপ, ব্যাকআপ যোগাযোগের নোট ও জরুরি নোট থাকে। আপনার ব্যক্তিগত বিশ্বস্ত বৃত্তের যোগাযোগ উপরে পরিচালিত হয়।',
+                'Print and copy include the steps and notes on this device.',
+                'ছাপা ও কপিতে এই ডিভাইসের ধাপ ও নোট থাকে।',
               )}
             </p>
             {planError && (
@@ -2443,42 +2542,46 @@ export default function Settings() {
           <SettingsSectionHeading
             id="settings-data"
             title={tr('Data & account', 'ডেটা ও অ্যাকাউন্ট')}
-            sub={tr(
-              'Export, restore, delete, and sign out.',
-              'রপ্তানি, ফিরিয়ে আনা, মোছা ও সাইন আউট।',
-            )}
           />
           {/* Data controls */}
           <Card>
             <h3 className="mb-1 font-display text-lg text-mist-50">{tr('Your data', 'আপনার ডেটা')}</h3>
             <p className="mb-3 text-xs leading-relaxed text-mist-400">
-              {tr(
-                'Everything is stored under your account only. Export a copy anytime; deletion is permanent.',
-                'সবকিছু শুধু আপনার অ্যাকাউন্টেই সংরক্ষিত। যেকোনো সময় একটি কপি রপ্তানি করুন; মোছা স্থায়ী।',
-              )}
+              {uid
+                ? tr(
+                    'Stored under your account only. Deletion is permanent.',
+                    'শুধু আপনার অ্যাকাউন্টেই সংরক্ষিত। মোছা স্থায়ী।',
+                  )
+                : tr(
+                    'Guest data: this device only, not moved on sign-in. Deletion is permanent.',
+                    'অতিথি ডেটা: শুধু এই ডিভাইসে, সাইন-ইনে সরে না। মোছা স্থায়ী।',
+                  )}
             </p>
-            {!uid && (
-              <p className="mb-3 text-xs leading-relaxed text-mist-400">
-                {tr(
-                  'Sign in to export, restore or delete account data.',
-                  'অ্যাকাউন্টের ডেটা রপ্তানি, ফিরিয়ে আনা বা মুছতে সাইন ইন করুন।',
-                )}
-              </p>
-            )}
             <div className="space-y-2">
               <div className="grid gap-2 sm:grid-cols-2">
-                <GhostButton onClick={doExport} disabled={!uid || exportBusy}>
-                  {exportBusy ? tr('Preparing export…', 'রপ্তানি তৈরি হচ্ছে…') : tr('Export all data (JSON)', 'সব ডেটা রপ্তানি করুন (JSON)')}
+                <GhostButton onClick={doExport} disabled={exportBusy}>
+                  {exportBusy
+                    ? tr('Preparing export…', 'রপ্তানি তৈরি হচ্ছে…')
+                    : uid
+                      ? tr('Export all data (JSON)', 'সব ডেটা রপ্তানি করুন (JSON)')
+                      : tr('Export guest data (JSON)', 'অতিথি ডেটা রপ্তানি করুন (JSON)')}
                 </GhostButton>
                 <GhostButton onClick={doExportCsv} disabled={!uid || exportBusy}>
                   {tr('Export episodes & mood logs (CSV)', 'এপিসোড ও মেজাজের লগ রপ্তানি করুন (CSV)')}
                 </GhostButton>
               </div>
+              {!uid && (
+                <p className="text-xs leading-relaxed text-mist-400">
+                  {tr(
+                    'CSV needs an account. Guest check-ins are in the JSON above.',
+                    'CSV-তে অ্যাকাউন্ট লাগবে। অতিথি চেক-ইন উপরের JSON-এ আছে।',
+                  )}
+                </p>
+              )}
               <label className="block text-sm text-mist-300">
                 {tr('Restore from a JSON backup', 'JSON ব্যাকআপ থেকে ফিরিয়ে আনুন')}
                 <input
                   type="file"
-                  disabled={!uid}
                   accept="application/json,.json"
                   className="mt-1.5 block w-full text-sm"
                   onChange={(e) => void onImportFile(e.target.files?.[0])}
@@ -2499,7 +2602,11 @@ export default function Settings() {
                               ]
                             : []),
                         ].join(', ') || 'nothing'
-                      }. Restoring merges into your account and will not duplicate records. Anything you deleted after this backup was made stays deleted, unless you explicitly choose to bring it back afterwards.`,
+                      }. ${
+                        uid
+                          ? 'Merges, no duplicates. Deleted-after-backup items stay deleted unless you restore them.'
+                          : 'Guest: on-device data only; account records need sign-in. No duplicates.'
+                      }`,
                       `ব্যাকআপে আছে: ${
                         [
                           ...Object.entries(importPreview.counts).map(
@@ -2511,7 +2618,11 @@ export default function Settings() {
                               ]
                             : []),
                         ].join(', ') || 'কিছুই নেই'
-                      }। ফিরিয়ে আনলে আপনার অ্যাকাউন্টে মিশে যাবে, রেকর্ড দ্বিগুণ হবে না। এই ব্যাকআপের পরে যা মুছেছেন তা মোছাই থাকবে, পরে নিজে স্পষ্টভাবে ফিরিয়ে আনতে না চাইলে।`,
+                      }। ${
+                        uid
+                          ? 'মিশে যাবে, দ্বিগুণ নয়। ব্যাকআপের পরে মোছা আইটেম মোছাই থাকবে, নিজে না ফেরালে।'
+                          : 'অতিথি: শুধু ডিভাইসের ডেটা; অ্যাকাউন্ট রেকর্ডে সাইন-ইন লাগবে। দ্বিগুণ নয়।'
+                      }`,
                     )}
                   </p>
                   <div className="flex gap-2">
@@ -2558,16 +2669,26 @@ export default function Settings() {
                 </p>
               )}
               {!confirmWipe ? (
-                <GhostButton danger disabled={!uid} onClick={() => setConfirmWipe(true)}>
-                  {tr('Delete all my data…', 'আমার সব ডেটা মুছুন…')}
+                <GhostButton danger onClick={() => setConfirmWipe(true)}>
+                  {uid
+                    ? tr('Delete all my data…', 'আমার সব ডেটা মুছুন…')
+                    : tr(
+                        'Delete guest data on this device…',
+                        'এই ডিভাইসের অতিথি ডেটা মুছুন…',
+                      )}
                 </GhostButton>
               ) : (
                 <div className="rounded-2xl border border-rosesoft-300/30 p-3.5">
                   <p className="mb-3 text-sm leading-relaxed text-rosesoft-300">
-                    {tr(
-                      'This permanently deletes every journal entry, episode, note and message. This cannot be undone.',
-                      'এটি প্রতিটি জার্নাল এন্ট্রি, এপিসোড, নোট ও বার্তা স্থায়ীভাবে মুছে ফেলে। এটি ফেরানো যাবে না।',
-                    )}
+                    {uid
+                      ? tr(
+                          'This permanently deletes every journal entry, episode, note and message. This cannot be undone.',
+                          'এটি প্রতিটি জার্নাল এন্ট্রি, এপিসোড, নোট ও বার্তা স্থায়ীভাবে মুছে ফেলে। এটি ফেরানো যাবে না।',
+                        )
+                      : tr(
+                          'This permanently deletes the guest data saved on this device — check-ins, medicine list, contacts and guest settings. Account data on this device, and device language and appearance, are not deleted. This cannot be undone.',
+                          'এটি এই ডিভাইসে সংরক্ষিত অতিথি ডেটা স্থায়ীভাবে মুছে ফেলে — চেক-ইন, ওষুধের তালিকা, কন্টাক্ট ও অতিথি সেটিংস। এই ডিভাইসের অ্যাকাউন্ট ডেটা এবং ডিভাইসের ভাষা ও রূপ মোছা হবে না। এটি ফেরানো যাবে না।',
+                        )}
                   </p>
                   <p className="mb-1.5 text-xs text-mist-400">
                     {tr('Type', 'নিশ্চিত করতে')}{' '}
@@ -2600,7 +2721,11 @@ export default function Settings() {
                       disabled={wipeWord !== 'DELETE' || wipeBusy}
                       className="w-full rounded-2xl bg-rosesoft-300 px-4 py-2.5 text-sm font-semibold text-on-accent hover:bg-rosesoft-300/85 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      {wipeBusy ? tr('Deleting…', 'মোছা হচ্ছে…') : tr('Yes, delete everything', 'হ্যাঁ, সবকিছু মুছুন')}
+                      {wipeBusy
+                        ? tr('Deleting…', 'মোছা হচ্ছে…')
+                        : uid
+                          ? tr('Yes, delete everything', 'হ্যাঁ, সবকিছু মুছুন')
+                          : tr('Yes, delete guest data', 'হ্যাঁ, অতিথি ডেটা মুছুন')}
                     </button>
                   </div>
                   {wipeError && (
@@ -2629,15 +2754,25 @@ export default function Settings() {
               <>
                 <p className="mb-1 text-sm text-mist-400">{tr('Signed in as', 'সাইন ইন করা আছে')}</p>
                 <p className="mb-4 break-all text-sm font-medium text-mist-100">{user.email}</p>
-                <GhostButton onClick={() => void logOut()}>{tr('Sign out', 'সাইন আউট করুন')}</GhostButton>
+                <GhostButton onClick={() => void handleSignOut()} disabled={signingOut}>
+                  {signingOut ? tr('Signing out…', 'সাইন আউট হচ্ছে…') : tr('Sign out', 'সাইন আউট করুন')}
+                </GhostButton>
+                {signOutError && (
+                  <p role="alert" className="mt-2 text-xs leading-relaxed text-rosesoft-300">{signOutError}</p>
+                )}
               </>
             ) : (
-              <p className="text-sm leading-relaxed text-mist-300">
-                {tr(
-                  'You are browsing as a guest. Sign in to sync settings and data across devices.',
-                  'আপনি অতিথি হিসেবে দেখছেন। সেটিংস ও ডেটা সব ডিভাইসে সিঙ্ক করতে সাইন ইন করুন।',
+              <>
+                <p className="mb-4 text-sm leading-relaxed text-mist-300">
+                  {tr(
+                    'Guest. Sign in to sync.',
+                    'অতিথি। সিঙ্ক করতে সাইন ইন করুন।',
+                  )}
+                </p>
+                {onSignIn && (
+                  <GhostButton onClick={onSignIn}>{tr('Sign in', 'সাইন ইন করুন')}</GhostButton>
                 )}
-              </p>
+              </>
             )}
             {user && (
             <div className="mt-5 rounded-2xl border border-rosesoft-300/30 p-3.5">
@@ -2684,7 +2819,6 @@ export default function Settings() {
         </div>
       </div>
 
-      <SafetyNote />
     </Screen>
   );
 }

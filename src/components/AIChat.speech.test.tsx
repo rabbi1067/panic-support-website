@@ -24,12 +24,15 @@ vi.mock('../lib/chatProvider', async (importOriginal) => {
   return { ...actual, fetchLiveKeylessModels: vi.fn().mockResolvedValue([]) };
 });
 vi.mock('../lib/localCbtCoach', () => ({
-  generateLocalCbtReply: () => 'Breathe in slowly. Hold it gently! আপনি ঠিক আছেন।',
+  generateLocalCbtReply: () =>
+    'Breathe in slowly. Hold it gently! আপনি ঠিক আছেন।',
 }));
 
 class FakeUtterance {
   text: string;
   rate = 1;
+  lang = '';
+  voice: unknown = null;
   onend: (() => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(text: string) {
@@ -39,12 +42,19 @@ class FakeUtterance {
 
 describe('AIChat voice replies', () => {
   const spoken: FakeUtterance[] = [];
-  const synth = { speak: vi.fn(), cancel: vi.fn() };
+  const synth = {
+    speak: vi.fn(),
+    cancel: vi.fn(),
+    getVoices: vi.fn(() => [] as unknown[]),
+  };
 
   beforeEach(() => {
     spoken.length = 0;
-    synth.speak.mockReset().mockImplementation((u: FakeUtterance) => spoken.push(u));
+    synth.speak
+      .mockReset()
+      .mockImplementation((u: FakeUtterance) => spoken.push(u));
     synth.cancel.mockReset();
+    synth.getVoices.mockReset().mockReturnValue([]);
     vi.stubGlobal('speechSynthesis', synth);
     vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
     localStorage.clear();
@@ -88,10 +98,14 @@ describe('AIChat voice replies', () => {
     render(<AIChat onSettings={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: /Voice replies off/ }));
     await send('hello');
-    expect(screen.getByRole('button', { name: /Stop audio/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Stop audio/ }),
+    ).toBeInTheDocument();
     act(() => spoken[0].onend?.());
     act(() => spoken[1].onend?.());
-    expect(screen.getByRole('button', { name: /Stop audio/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Stop audio/ }),
+    ).toBeInTheDocument();
     act(() => spoken[2].onend?.());
     expect(screen.queryByRole('button', { name: /Stop audio/ })).toBeNull();
   });
@@ -102,7 +116,9 @@ describe('AIChat voice replies', () => {
     await send('hello');
     act(() => spoken[0].onend?.());
     act(() => spoken[1].onerror?.());
-    expect(screen.getByRole('button', { name: /Stop audio/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Stop audio/ }),
+    ).toBeInTheDocument();
     act(() => spoken[2].onend?.());
     expect(screen.queryByRole('button', { name: /Stop audio/ })).toBeNull();
   });
@@ -119,6 +135,65 @@ describe('AIChat voice replies', () => {
     await send('hello');
     expect(synth.cancel).toHaveBeenCalled();
     expect(synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('reads English UI replies with an English voice (en-US)', async () => {
+    const enVoice = {
+      lang: 'en-US',
+      name: 'English',
+      default: true,
+      localService: true,
+    };
+    synth.getVoices.mockReturnValue([
+      { lang: 'bn-BD', name: 'Bangla', default: false, localService: true },
+      enVoice,
+    ]);
+    render(<AIChat onSettings={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /Voice replies off/ }));
+    await send('hello');
+    expect(spoken.length).toBeGreaterThan(0);
+    expect(spoken.every((u) => u.lang === 'en-US' && u.voice === enVoice)).toBe(
+      true,
+    );
+    expect(screen.queryByTestId('voice-notice')).toBeNull();
+  });
+
+  it('reads Bangla UI replies with a Bangla voice (bn-BD)', async () => {
+    localStorage.setItem('psw_language', 'bn');
+    const bnVoice = {
+      lang: 'bn-BD',
+      name: 'Bangla',
+      default: false,
+      localService: true,
+    };
+    synth.getVoices.mockReturnValue([
+      { lang: 'en-US', name: 'English', default: true, localService: true },
+      bnVoice,
+    ]);
+    render(<AIChat onSettings={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /ভয়েস উত্তর বন্ধ/ }));
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'হ্যালো' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'পাঠান' }));
+    });
+    expect(spoken.length).toBeGreaterThan(0);
+    expect(spoken.every((u) => u.lang === 'bn-BD' && u.voice === bnVoice)).toBe(
+      true,
+    );
+    expect(screen.queryByTestId('voice-notice')).toBeNull();
+  });
+
+  it('says honestly when the device has no Bangla voice', async () => {
+    localStorage.setItem('psw_language', 'bn');
+    synth.getVoices.mockReturnValue([
+      { lang: 'en-US', name: 'English', default: true, localService: true },
+    ]);
+    render(<AIChat onSettings={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /ভয়েস উত্তর বন্ধ/ }));
+    const notice = await screen.findByTestId('voice-notice');
+    expect(notice).toHaveTextContent(/বাংলা ভয়েস নেই/);
   });
 
   it('does not speak when voice replies are off', async () => {

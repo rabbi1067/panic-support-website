@@ -105,6 +105,7 @@ describe('Trusted contacts helpers', () => {
         name: '  Mother ',
         relation: '',
         phone: ' +8801747470294 ',
+        whatsapp: ' +8801000000009 ',
         email: undefined,
         message: '  Call me when free  ',
       },
@@ -115,11 +116,18 @@ describe('Trusted contacts helpers', () => {
         id: 'c-1',
         name: 'Mother',
         phone: '+8801747470294',
+        whatsapp: '+8801000000009',
         message: 'Call me when free',
       },
     ]);
     expect('email' in cleaned[0]).toBe(false);
     expect('relation' in cleaned[0]).toBe(false);
+    // Blank whatsapp is dropped, not stored as an empty string.
+    const blankWa = sanitizeTrustedContacts([
+      { id: 'c-3', name: 'Sara', whatsapp: '   ' },
+    ]);
+    expect(blankWa).toEqual([{ id: 'c-3', name: 'Sara' }]);
+    expect('whatsapp' in blankWa[0]).toBe(false);
 
     const cleanMsgs = sanitizeSupportMessages([
       { id: 'm1', label: '', text: '  Stay on call with me please  ' },

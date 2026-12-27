@@ -122,10 +122,12 @@ export function sanitizeTrustedContact(
   };
   const relation = contact.relation?.trim();
   const phone = contact.phone?.trim();
+  const whatsapp = contact.whatsapp?.trim();
   const email = contact.email?.trim();
   const message = contact.message?.trim();
   if (relation) clean.relation = relation;
   if (phone) clean.phone = phone;
+  if (whatsapp) clean.whatsapp = whatsapp;
   if (email) clean.email = email;
   if (message) clean.message = message;
   return clean;
@@ -226,7 +228,7 @@ async function encryptContacts(meta: ContactsMeta): Promise<string> {
   });
 }
 
-async function decryptContacts(raw: string): Promise<ContactsMeta> {
+export async function decryptContacts(raw: string): Promise<ContactsMeta> {
   const empty: ContactsMeta = { contacts: [], updatedAt: 0, syncedOnce: false };
   const parsed = JSON.parse(raw) as { v?: number; iv?: string; data?: string };
   if (parsed.v !== 1 || !parsed.iv || !parsed.data) return empty;

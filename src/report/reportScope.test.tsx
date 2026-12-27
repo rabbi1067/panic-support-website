@@ -235,21 +235,21 @@ describe('charts by real date, yearly aggregation, sleep not clipped', () => {
 describe('ReportView states', () => {
   it('period-empty: honest empty state, no print button, no zero report', () => {
     render(<ReportView checkins={[mk('2026-11-01')]} period="week" lang="en" endDate="2026-12-24" />);
-    expect(screen.getByText(/No data was logged in this period/)).toBeInTheDocument();
+    expect(screen.getByText(/No data in this period/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Print/ })).toBeNull();
     expect(screen.queryByText(/Mental Health Self-Reflection Report/)).toBeNull();
   });
   it('loading and error render no partial report', () => {
     const { rerender } = render(<ReportView checkins={[mk('2026-12-24')]} period="week" lang="en" endDate="2026-12-24" status="loading" />);
-    expect(screen.getByText(/Loading your data/)).toBeInTheDocument();
+    expect(screen.getByText(/Loading…/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Print/ })).toBeNull();
     rerender(<ReportView checkins={[mk('2026-12-24')]} period="week" lang="en" endDate="2026-12-24" status="error" />);
-    expect(screen.getByText(/could not be loaded/)).toBeInTheDocument();
+    expect(screen.getByText(/Could not load/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Print/ })).toBeNull();
   });
   it('guest with no data gets the guest empty state; guest with data gets a note', () => {
     const { rerender } = render(<ReportView checkins={[]} period="week" lang="en" endDate="2026-12-24" status="guest" />);
-    expect(screen.getByText(/browsing as a guest/)).toBeInTheDocument();
+    expect(screen.getByText(/Guest, no data/)).toBeInTheDocument();
     rerender(<ReportView checkins={[mk('2026-12-24')]} period="week" lang="en" endDate="2026-12-24" status="guest" />);
     expect(screen.getByText(/Guest report/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Print/ })).toBeInTheDocument();

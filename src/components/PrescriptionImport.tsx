@@ -99,8 +99,8 @@ export default function PrescriptionImport({ onSaved }: { onSaved: () => void })
         <div>
           <p className="text-sm leading-relaxed text-mist-100">
             {tr(
-              'The photo will be sent to the AI provider from your own key in Settings, only to copy the medicine names and times. It is not saved in the app. AI can misread handwriting — check every line before saving.',
-              'ছবিটি সেটিংসে দেওয়া আপনার নিজের কী-র AI প্রদানকারীর কাছে পাঠানো হবে, শুধু ওষুধের নাম ও সময় কপি করতে। এটি অ্যাপে সংরক্ষণ হয় না। AI হাতের লেখা ভুল পড়তে পারে — সংরক্ষণের আগে প্রতিটি লাইন দেখে নিন।',
+              'Photo goes to your AI provider (your key in Settings) to copy names/times. Not saved here. AI can misread — check every line.',
+              'ছবি আপনার AI প্রদানকারীর কাছে যাবে (সেটিংসের নিজের কী) নাম/সময় কপি করতে। এখানে সংরক্ষণ হয় না। AI ভুল পড়তে পারে — প্রতিটি লাইন দেখুন।',
             )}
           </p>
           <input
@@ -130,8 +130,8 @@ export default function PrescriptionImport({ onSaved }: { onSaved: () => void })
         <div>
           <p className="mb-4 text-sm leading-relaxed text-mist-100">
             {tr(
-              'This only copies your prescription into reminders. Follow your doctor’s instructions; if anything looks wrong, don’t save it.',
-              'এটি শুধু আপনার প্রেসক্রিপশন রিমাইন্ডারে কপি করে। ডাক্তারের নির্দেশ মেনে চলুন; কিছু ভুল মনে হলে সংরক্ষণ করবেন না।',
+              'Copies prescription → reminders only. Follow your doctor; don’t save anything wrong.',
+              'শুধু প্রেসক্রিপশন → রিমাইন্ডার কপি। ডাক্তারের নির্দেশ মানুন; ভুল কিছু সংরক্ষণ করবেন না।',
             )}
           </p>
           <ul className="space-y-4">

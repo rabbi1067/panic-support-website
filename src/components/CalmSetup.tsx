@@ -216,7 +216,7 @@ export function NonBreathingPath() {
         {tr(active.body[0], active.body[1])}
       </p>
       <p className="mt-3 text-sm text-mist-500">
-        {tr('Skip or stop any time. Nothing here must be finished.', 'যেকোনো সময় বাদ দিন বা থামুন। কিছুই শেষ করা বাধ্যতামূলক নয়।')}
+        {tr('Skip/stop anytime.', 'যেকোনো সময় বাদ দিন/থামুন।')}
       </p>
     </div>
   );
@@ -355,8 +355,8 @@ export default function CalmSetupScreen({
       <PageHeader
         title={tr('My calm plan', 'আমার শান্ত পরিকল্পনা')}
         sub={tr(
-          'Set this up while you feel steady. In a hard moment, one tap starts it.',
-          'মন স্থির থাকতে সাজিয়ে রাখুন। কঠিন মুহূর্তে এক স্পর্শেই শুরু হবে।',
+          'Set up while steady. One tap when needed.',
+          'স্থির থাকতে সাজান। দরকারে এক ট্যাপ।',
         )}
         action={
           saved ? (
@@ -469,7 +469,7 @@ export default function CalmSetupScreen({
           </Card>
 
           <Card>
-            <SectionTitle sub={tr('Neutral words in the calm space, with a quick way out. Your data stays.', 'শান্ত জায়গায় নিরপেক্ষ কথা, দ্রুত বেরোনোর পথসহ। আপনার তথ্য থাকবে।')}>
+            <SectionTitle sub={tr('Neutral words, quick exit. Data stays.', 'নিরপেক্ষ কথা, দ্রুত বেরোনো। তথ্য থাকবে।')}>
               {tr('Discreet mode', 'গোপন মোড')}
             </SectionTitle>
             <label className="flex items-center justify-between gap-3 text-sm text-mist-100">

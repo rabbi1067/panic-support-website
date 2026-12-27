@@ -25,7 +25,7 @@ import {
   buildMailtoAllLink,
   buildMailtoLink,
   buildSmsLink,
-  buildWhatsAppLink,
+  buildWhatsAppLinkForContact,
   isEmailJsConfigured,
   sendAutoEmail,
   type AutoEmailResult,
@@ -120,6 +120,7 @@ export function EmergencyNotification({
   const [newName, setNewName] = useState('');
   const [newRelation, setNewRelation] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [newWhatsApp, setNewWhatsApp] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newMessage, setNewMessage] = useState('');
   const [addError, setAddError] = useState<Bilingual | null>(null);
@@ -354,36 +355,36 @@ export function EmergencyNotification({
         };
       case 'activation-needed':
         return {
-          en: `Not delivered yet: ${contact.name} must open the FormSubmit activation email in their inbox (check Spam/Promotions too) and tap “Activate Form”. After that, tap “Send again” here to be sure — a held copy may also arrive, so a duplicate is possible. If this is urgent, use WhatsApp, SMS or Call now.`,
-          bn: `এখনো পৌঁছায়নি: ${contact.name}-কে তাঁর ইনবক্সে (Spam/Promotions-ও দেখুন) FormSubmit-এর সক্রিয়করণ ইমেইল খুলে “Activate Form”-এ ট্যাপ করতে হবে। তারপর নিশ্চিত হতে এখানে “আবার পাঠান” ট্যাপ করুন — আটকে থাকা কপিও পৌঁছাতে পারে, তাই দুটি কপি যাওয়া সম্ভব। জরুরি হলে এখন WhatsApp, SMS বা কল ব্যবহার করুন।`,
+          en: `Not delivered yet: ${contact.name} must open the FormSubmit activation email (check Spam/Promotions) and tap “Activate Form”. Then tap “Send again” here — a held copy may also arrive. Urgent? Use WhatsApp, SMS or Call.`,
+          bn: `এখনো পৌঁছায়নি: ${contact.name}-কে FormSubmit-এর সক্রিয়করণ ইমেইল খুলে (Spam/Promotions-ও দেখুন) “Activate Form” ট্যাপ করতে হবে। তারপর এখানে “আবার পাঠান” ট্যাপ করুন — আটকে থাকা কপিও পৌঁছাতে পারে। জরুরি হলে WhatsApp, SMS বা কল করুন।`,
         };
       case 'failed':
         switch (state.reason) {
           case 'timeout':
             return {
-              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. It timed out and may still arrive — check with ${contact.name} before retrying to avoid a duplicate. For urgent help use WhatsApp, SMS or Call now.`,
-              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। সময় শেষ হয়ে গেছে এবং এটি এখনো পৌঁছাতে পারে — দুটি কপি এড়াতে আবার চেষ্টার আগে ${contact.name}-এর কাছে জেনে নিন। জরুরি সাহায্যের জন্য এখন WhatsApp, SMS বা কল ব্যবহার করুন।`,
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. It may still arrive — check with ${contact.name} before retrying. Urgent? Use WhatsApp, SMS or Call.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই পাঠানো হয়েছে বলে ধরা হচ্ছে না। এটি এখনো পৌঁছাতে পারে — আবার চেষ্টার আগে ${contact.name}-এর কাছে জেনে নিন। জরুরি হলে WhatsApp, SMS বা কল করুন।`,
             };
           case 'bad-recipient':
           case 'invalid-email':
             return {
-              en: `Auto email to ${contact.name} was not sent: the email address (${contact.email}) was rejected as badly formatted. Check the spelling in Settings, or use WhatsApp, SMS, Call, or the Email app button instead.`,
-              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল পাঠানো হয়নি: ইমেইল ঠিকানাটি (${contact.email}) ভুল ফরম্যাট বলে ফিরিয়ে দেওয়া হয়েছে। সেটিংসে বানান দেখুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+              en: `Not sent: ${contact.name}'s email (${contact.email}) was rejected as badly formatted. Fix it in Settings, or use WhatsApp, SMS, Call or Email app.`,
+              bn: `পাঠানো হয়নি: ${contact.name}-এর ইমেইল (${contact.email}) ভুল ফরম্যাট বলে ফিরিয়ে দেওয়া হয়েছে। সেটিংসে ঠিক করুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।`,
             };
           case 'blocked-page':
             return {
-              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. FormSubmit refused this page context. Open the site directly in your browser and try again, or use WhatsApp, SMS, Call, or the Email app button now.`,
-              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। FormSubmit এই পেজের প্রেক্ষাপট গ্রহণ করেনি। সাইটটি সরাসরি ব্রাউজারে খুলে আবার চেষ্টা করুন, অথবা এখন WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. FormSubmit refused this page — open the site directly in your browser and retry, or use WhatsApp, SMS, Call or Email app.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই পাঠানো হয়েছে বলে ধরা হচ্ছে না। FormSubmit এই পেজ গ্রহণ করেনি — সাইটটি সরাসরি ব্রাউজারে খুলে আবার চেষ্টা করুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।`,
             };
           case 'network':
             return {
-              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. The connection or browser blocked it — check your internet and try again, or use WhatsApp, SMS, Call, or the Email app button now.`,
-              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। সংযোগ বা ব্রাউজার এটি আটকে দিয়েছে — ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা এখন WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. The connection or browser blocked it — check your internet and retry, or use WhatsApp, SMS, Call or Email app.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই পাঠানো হয়েছে বলে ধরা হচ্ছে না। সংযোগ বা ব্রাউজার এটি আটকে দিয়েছে — ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।`,
             };
           default:
             return {
-              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. The email service did not confirm it. Try again, or use WhatsApp, SMS, Call, or the Email app button instead.`,
-              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই এটি পাঠানো হয়েছে বলে ধরা হচ্ছে না। ইমেইল সেবাটি এটি নিশ্চিত করেনি। আবার চেষ্টা করুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপের বোতাম ব্যবহার করুন।`,
+              en: `Auto email to ${contact.name} could not be confirmed, so it is not counted as sent. Retry, or use WhatsApp, SMS, Call or Email app.`,
+              bn: `${contact.name}-এর কাছে স্বয়ংক্রিয় ইমেইল নিশ্চিত করা যায়নি, তাই পাঠানো হয়েছে বলে ধরা হচ্ছে না। আবার চেষ্টা করুন, অথবা WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।`,
             };
         }
     }
@@ -406,10 +407,10 @@ export function EmergencyNotification({
       });
       return;
     }
-    if (!newPhone.trim() && !newEmail.trim()) {
+    if (!newPhone.trim() && !newWhatsApp.trim() && !newEmail.trim()) {
       setAddError({
-        en: 'Add a phone/WhatsApp number or an email address.',
-        bn: 'একটি ফোন/WhatsApp নম্বর বা ইমেইল ঠিকানা যোগ করুন।',
+        en: 'Add a phone, WhatsApp number, or email address.',
+        bn: 'একটি ফোন, WhatsApp নম্বর বা ইমেইল ঠিকানা যোগ করুন।',
       });
       return;
     }
@@ -425,6 +426,7 @@ export function EmergencyNotification({
       name: newName.trim(),
       ...(newRelation.trim() ? { relation: newRelation.trim() } : {}),
       ...(newPhone.trim() ? { phone: newPhone.trim() } : {}),
+      ...(newWhatsApp.trim() ? { whatsapp: newWhatsApp.trim() } : {}),
       ...(newEmail.trim() ? { email: newEmail.trim() } : {}),
       ...(newMessage.trim() ? { message: newMessage.trim() } : {}),
     };
@@ -436,6 +438,7 @@ export function EmergencyNotification({
       setNewName('');
       setNewRelation('');
       setNewPhone('');
+      setNewWhatsApp('');
       setNewEmail('');
       setNewMessage('');
       setAddingContact(false);
@@ -549,6 +552,28 @@ export function EmergencyNotification({
           >
             <IconClose className="h-5 w-5" />
           </button>
+        </div>
+
+        {/* Crisis numbers first: a user with no trusted contacts saved
+            must still find 999 without leaving this modal. */}
+        <div className="mb-4 flex flex-wrap gap-2">
+          <a
+            href="tel:999"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-rosesoft-300/50 bg-rosesoft-300/20 px-4 text-sm font-semibold text-rosesoft-300 hover:bg-rosesoft-300/30"
+          >
+            <IconHeart className="h-4 w-4" />
+            {tr('Call 999 first (emergency)', 'প্রথমে 999-এ কল করুন (জরুরি)')}
+          </a>
+          <a
+            href="tel:09612119911"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-night-700 px-4 text-sm font-semibold text-mist-100 hover:bg-night-850"
+          >
+            <IconHeart className="h-4 w-4" />
+            {tr(
+              'Kaan Pete Roi 09612-119911 (daily 3pm–3am, not 24/7)',
+              'কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা, ২৪ ঘণ্টা নয়)',
+            )}
+          </a>
         </div>
 
         {/* 1. Message first, so nothing is sent before it is seen. */}
@@ -747,8 +772,8 @@ export function EmergencyNotification({
             <div className="mb-4 rounded-2xl border border-night-700 bg-night-950/60 p-3">
               <p className="mb-2 text-[13px] text-mist-300">
                 {tr(
-                  'Phone number enables Call, WhatsApp and SMS. Email enables Auto email and Email app.',
-                  'ফোন নম্বর থাকলে কল, WhatsApp ও SMS করা যাবে। ইমেইল থাকলে স্বয়ংক্রিয় ইমেইল ও ইমেইল অ্যাপ ব্যবহার করা যাবে।',
+                  'Phone enables Call and SMS. Add WhatsApp only if it differs from the phone number.',
+                  'ফোন নম্বর থাকলে কল ও SMS করা যাবে। WhatsApp নম্বর ফোনের থেকে আলাদা হলেই যোগ করুন।',
                 )}
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -774,13 +799,20 @@ export function EmergencyNotification({
                   type="tel"
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder={tr('Phone (+8801...)', 'ফোন (+8801...)')}
+                  aria-label={tr('Phone number', 'ফোন নম্বর')}
+                />
+                <input
+                  type="tel"
+                  value={newWhatsApp}
+                  onChange={(e) => setNewWhatsApp(e.target.value)}
                   placeholder={tr(
-                    'Phone / WhatsApp (+8801...)',
-                    'ফোন / WhatsApp (+8801...)',
+                    'WhatsApp if different (+8801...)',
+                    'WhatsApp আলাদা হলে (+8801...)',
                   )}
                   aria-label={tr(
-                    'Phone or WhatsApp number',
-                    'ফোন বা WhatsApp নম্বর',
+                    'WhatsApp number (optional, if different from phone)',
+                    'WhatsApp নম্বর (ঐচ্ছিক, ফোনের থেকে আলাদা হলে)',
                   )}
                 />
                 <input
@@ -848,7 +880,7 @@ export function EmergencyNotification({
               {contacts.map((c) => {
                 const tel = cleanTelNumber(c.phone);
                 const contactMessage = messageForContact(c);
-                const waLink = buildWhatsAppLink(c.phone, contactMessage);
+                const waLink = buildWhatsAppLinkForContact(c, contactMessage);
                 const smsLink = buildSmsLink(c.phone, contactMessage);
                 const mailtoLink = c.email
                   ? buildMailtoLink(c.email, emailSubject, contactMessage)
@@ -873,7 +905,15 @@ export function EmergencyNotification({
                         )}
                       </div>
                       <span className="break-all text-[13px] text-mist-300">
-                        {[c.phone, c.email].filter(Boolean).join(' · ')}
+                        {[
+                          c.phone,
+                          c.whatsapp && c.whatsapp !== c.phone
+                            ? `WhatsApp ${c.whatsapp}`
+                            : null,
+                          c.email,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </div>
                     {c.message && (
@@ -934,8 +974,8 @@ export function EmergencyNotification({
                           <span className={actionLabel}>WhatsApp ↗</span>
                           <span className={actionHint}>
                             {tr(
-                              'opens app · you press send',
-                              'অ্যাপ খুলবে · আপনি পাঠাবেন',
+                              'draft opens · you press send',
+                              'খসড়া খুলবে · আপনি পাঠাবেন',
                             )}
                           </span>
                         </a>
@@ -949,8 +989,8 @@ export function EmergencyNotification({
                           <span className={actionLabel}>SMS</span>
                           <span className={actionHint}>
                             {tr(
-                              'opens app · you press send',
-                              'অ্যাপ খুলবে · আপনি পাঠাবেন',
+                              'draft opens · you press send',
+                              'খসড়া খুলবে · আপনি পাঠাবেন',
                             )}
                           </span>
                         </a>
@@ -996,8 +1036,8 @@ export function EmergencyNotification({
                             </span>
                             <span className={actionHint}>
                               {tr(
-                                'opens app · you press send',
-                                'অ্যাপ খুলবে · আপনি পাঠাবেন',
+                                'draft opens · you press send',
+                                'খসড়া খুলবে · আপনি পাঠাবেন',
                               )}
                             </span>
                           </a>
@@ -1082,28 +1122,28 @@ export function EmergencyNotification({
               {emailJsConfigured ? (
                 <p className="text-[13px] leading-relaxed text-mist-300">
                   {tr(
-                    'Auto email sends through the configured EmailJS service — no email app opens. It is only shown as sent when EmailJS confirms. If it cannot be confirmed, use WhatsApp, SMS, Call, or Email app instead.',
-                    'স্বয়ংক্রিয় ইমেইল কনফিগার করা EmailJS সেবার মাধ্যমে পাঠানো হয় — কোনো ইমেইল অ্যাপ খোলে না। EmailJS নিশ্চিত করলেই কেবল পাঠানো হয়েছে বলে দেখানো হয়। নিশ্চিত না হলে WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।',
+                    'Sends via EmailJS — no app opens. Shown as sent only when EmailJS confirms; otherwise use WhatsApp, SMS, Call or Email app.',
+                    'EmailJS দিয়ে পাঠানো হয় — কোনো অ্যাপ খোলে না। EmailJS নিশ্চিত করলেই পাঠানো হয়েছে বলে দেখানো হয়; নইলে WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।',
                   )}
                 </p>
               ) : (
                 <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-mist-300">
                   <li>
                     {tr(
-                      'Tap Auto email: it sends straight away through FormSubmit (a third-party service) — no email app opens. Your message, and location only if you ticked it above, passes through formsubmit.co.',
-                      'স্বয়ংক্রিয় ইমেইল ট্যাপ করুন: এটি FormSubmit (একটি তৃতীয়-পক্ষের সেবা) দিয়ে সরাসরি পাঠানো হয় — কোনো ইমেইল অ্যাপ খোলে না। আপনার বার্তা, এবং উপরে টিক দিলে তবেই লোকেশন, formsubmit.co হয়ে যায়।',
+                      'Tap Auto email: it sends via FormSubmit (third party) — no app opens. Your message, and location only if ticked, passes through formsubmit.co.',
+                      'স্বয়ংক্রিয় ইমেইল ট্যাপ করুন: FormSubmit (তৃতীয় পক্ষ) দিয়ে পাঠানো হয় — কোনো অ্যাপ খোলে না। বার্তা, আর টিক দিলে তবেই লোকেশন, formsubmit.co হয়ে যায়।',
                     )}
                   </li>
                   <li>
                     {tr(
-                      'The first time for each person, FormSubmit emails them an activation link instead of your message. They must open it (check Spam/Promotions) and tap “Activate Form” once. Until then, your message is not delivered.',
-                      'প্রতিটি ব্যক্তির ক্ষেত্রে প্রথমবার FormSubmit আপনার বার্তার বদলে তাঁকে একটি সক্রিয়করণ লিংক পাঠায়। তাঁকে সেটি খুলে (Spam/Promotions-ও দেখুন) একবার “Activate Form”-এ ট্যাপ করতে হবে। ততক্ষণ আপনার বার্তা পৌঁছায় না।',
+                      'The first time for each person, FormSubmit emails them an activation link instead of your message. They tap “Activate Form” once (check Spam/Promotions); until then nothing is delivered.',
+                      'প্রতিটি ব্যক্তির ক্ষেত্রে প্রথমবার FormSubmit আপনার বার্তার বদলে তাঁকে সক্রিয়করণ লিংক পাঠায়। তিনি একবার “Activate Form” ট্যাপ করেন (Spam/Promotions-ও দেখুন); ততক্ষণ কিছুই পৌঁছায় না।',
                     )}
                   </li>
                   <li>
                     {tr(
-                      'After they activate, tap Auto email / Send again here. It is only shown as “confirmed sent” when FormSubmit confirms — anything else means use WhatsApp, SMS, Call or Email app.',
-                      'তিনি সক্রিয় করার পর এখানে স্বয়ংক্রিয় ইমেইল / আবার পাঠান ট্যাপ করুন। FormSubmit নিশ্চিত করলেই কেবল “পাঠানো নিশ্চিত” দেখানো হয় — অন্য কিছু মানে WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।',
+                      'After activation, tap Send again here. “Confirmed sent” shows only when FormSubmit confirms — otherwise use WhatsApp, SMS, Call or Email app.',
+                      'সক্রিয়করণের পর এখানে “আবার পাঠান” ট্যাপ করুন। FormSubmit নিশ্চিত করলেই “পাঠানো নিশ্চিত” দেখানো হয় — নইলে WhatsApp, SMS, কল বা ইমেইল অ্যাপ ব্যবহার করুন।',
                     )}
                   </li>
                 </ol>
@@ -1172,8 +1212,8 @@ export function EmergencyNotification({
 
         <p className="mb-2 text-[13px] leading-relaxed text-mist-300">
           {tr(
-            'Share, Copy and Email app open another app — nothing is sent until you press send there.',
-            'শেয়ার, কপি ও ইমেইল অ্যাপ অন্য অ্যাপ খোলে — সেখানে পাঠানোর বোতাম না টিপলে কিছুই পাঠানো হয় না।',
+            'WhatsApp, SMS, Share and Email app open a draft — nothing is sent until you press send there.',
+            'WhatsApp, SMS, শেয়ার ও ইমেইল অ্যাপ খসড়া খোলে — সেখানে পাঠানোর বোতাম না টিপলে কিছুই পাঠানো হয় না।',
           )}
         </p>
         <div className="flex flex-col gap-2">

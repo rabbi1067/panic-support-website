@@ -5,6 +5,7 @@ import {
   buildMailtoLink,
   buildSmsLink,
   buildWhatsAppLink,
+  buildWhatsAppLinkForContact,
   readEmailJsConfig,
   sendAutoEmail,
   sendAutoEmailToContacts,
@@ -270,6 +271,28 @@ describe('fallback links', () => {
     );
     expect(buildSmsLink(undefined, 'hi')).toBe('');
     expect(buildWhatsAppLink('12', 'hi')).toBe('');
+  });
+
+  it('SOS WhatsApp draft prefers the explicit whatsapp number, else phone', () => {
+    const both = { phone: '+8801000000001', whatsapp: '+8801000000009' };
+    expect(buildWhatsAppLinkForContact(both, 'hi there')).toBe(
+      'https://wa.me/8801000000009?text=hi%20there',
+    );
+    expect(buildWhatsAppLinkForContact({ phone: '+8801000000001' }, 'hi')).toBe(
+      'https://wa.me/8801000000001?text=hi',
+    );
+    // Blank whatsapp (unsanitized legacy row) falls back to phone.
+    expect(
+      buildWhatsAppLinkForContact(
+        { phone: '+8801000000001', whatsapp: '  ' },
+        'hi',
+      ),
+    ).toBe('https://wa.me/8801000000001?text=hi');
+    // WhatsApp-only contact still gets a draft link.
+    expect(
+      buildWhatsAppLinkForContact({ whatsapp: '+8801000000009' }, 'hi'),
+    ).toBe('https://wa.me/8801000000009?text=hi');
+    expect(buildWhatsAppLinkForContact({}, 'hi')).toBe('');
   });
 });
 

@@ -526,8 +526,8 @@ function Shell() {
           <GuestSignInPrompt
             title={tr('Episode tracker needs an account', 'এপিসোড ট্র্যাকারের জন্য অ্যাকাউন্ট লাগবে')}
             body={tr(
-              'Episode history is saved to your account so patterns stay private and follow you across devices. As a guest, today’s check-in still keeps notes on this device.',
-              'এপিসোডের ইতিহাস আপনার অ্যাকাউন্টে সংরক্ষিত হয়, যাতে ধাঁচগুলো ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়। অতিথি হিসেবে আজকের চেক-ইন এই ডিভাইসেই নোট রাখে।',
+              'Episodes need an account. Guest check-in stays on this device.',
+              'এপিসোডে অ্যাকাউন্ট লাগবে। অতিথি চেক-ইন এই ডিভাইসেই থাকে।',
             )}
             onSignIn={() => setAuthOpen(true)}
             onGuestTools={() => goMore('checkin')}
@@ -565,8 +565,8 @@ function Shell() {
           <GuestSignInPrompt
             title={tr('Thought journal needs an account', 'ভাবনার জার্নালের জন্য অ্যাকাউন্ট লাগবে')}
             body={tr(
-              'Journal entries are saved to your account so they stay private and follow you across devices.',
-              'জার্নালের লেখা আপনার অ্যাকাউন্টে সংরক্ষিত হয়, যাতে তা ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়।',
+              'Journal needs an account (private, syncs).',
+              'জার্নালে অ্যাকাউন্ট লাগবে (ব্যক্তিগত, সিঙ্ক হয়)।',
             )}
             onSignIn={() => setAuthOpen(true)}
             onGuestTools={() => goTab('practice')}

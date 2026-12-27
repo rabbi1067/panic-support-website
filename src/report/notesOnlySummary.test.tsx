@@ -150,7 +150,7 @@ describe('report summary with notes only (no check-ins)', () => {
     expect(screen.getByText('Episode tracker: 0 entries')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Still collecting — egogram bars need at least 5 answered days so one day does not mislead.',
+        'Egogram needs 5+ answered days.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Egogram' })).toBeNull();

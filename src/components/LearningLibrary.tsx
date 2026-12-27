@@ -256,10 +256,10 @@ export default function LearningLibrary() {
 
   const query = search.trim().toLowerCase();
   const visibleResources = query
-    ? LEARNING_RESOURCES.filter((r) => [r.title, r.source, r.tagline, ...r.summary, ...r.summaryBn, ...r.keyPoints].join(' ').toLowerCase().includes(query))
+    ? LEARNING_RESOURCES.filter((r) => [r.title, r.source, r.tagline, r.taglineBn, ...r.summary, ...r.summaryBn, ...r.keyPoints, ...r.keyPointsBn].join(' ').toLowerCase().includes(query))
     : LEARNING_RESOURCES;
   const visibleBooks = query
-    ? BOOK_RECS.filter((b) => [b.title, b.author, b.why].join(' ').toLowerCase().includes(query))
+    ? BOOK_RECS.filter((b) => [b.title, b.author, b.why, b.whyBn].join(' ').toLowerCase().includes(query))
     : BOOK_RECS;
 
   const visibleAdminNotes = query
@@ -276,7 +276,7 @@ export default function LearningLibrary() {
       <PageHeader
         kicker={tr('Learn', 'শিখুন')}
         title={tr('Library', 'লাইব্রেরি')}
-        sub={tr('Structured summaries that open right here. Full material lives at the official source.', 'সাজানো সংক্ষেপ, এখানেই খোলে। পুরো উপাদান মূল উৎসে আছে।')}
+        sub={tr('Summaries here · full text at source', 'সংক্ষেপ এখানে · পুরো লেখা মূল উৎসে')}
       />
 
       <LoadErrorNotice message={favoritesError} />
@@ -284,25 +284,25 @@ export default function LearningLibrary() {
       <Field label={tr('Search the library', 'লাইব্রেরিতে খুঁজুন')}>
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('Search resources and books…', 'রিসোর্স ও বই খুঁজুন…')} enterKeyHint="search" />
       </Field>
-      <SectionTitle sub={tr('New panic and anxiety research, summarised with links to the original articles.', 'প্যানিক ও উদ্বেগ নিয়ে নতুন গবেষণা, মূল প্রবন্ধের লিংকসহ সংক্ষেপে।')}>
+      <SectionTitle sub={tr('New research, with source links.', 'নতুন গবেষণা, মূল লিংকসহ।')}>
         {tr('Latest articles', 'সর্বশেষ প্রবন্ধ')}
       </SectionTitle>
       <LatestArticles />
 
       {visibleAdminNotes.length > 0 && (
         <div className="mb-10">
-          <SectionTitle sub={tr('New learning summaries and guidance notes added for readers.', 'পাঠকদের জন্য যোগ করা নতুন শেখার সংক্ষেপ ও নির্দেশনা নোট।')}>
+          <SectionTitle sub={tr('New summaries & notes.', 'নতুন সংক্ষেপ ও নোট।')}>
             {tr('Updated learning notes', 'হালনাগাদ শেখার নোট')}
           </SectionTitle>
           <AdminNoteCards items={visibleAdminNotes} badgeLabel={tr('Learning note', 'শেখার নোট')} />
         </div>
       )}
 
-      <SectionTitle sub={tr('Trusted resources with summaries that open right here.', 'বিশ্বস্ত রিসোর্স, সংক্ষেপ এখানেই খোলে।')}>
+      <SectionTitle sub={tr('Summaries open here.', 'বিশ্বস্ত রিসোর্স, সংক্ষেপ এখানেই খোলে।')}>
         {tr('Curated library', 'বাছাই করা লাইব্রেরি')}
       </SectionTitle>
       <div className="space-y-3 mb-10">
-        {visibleResources.length === 0 && (<Card><EmptyState icon={<IconBook className="w-5 h-5" />} title={tr('No matching resources', 'মিলে এমন রিসোর্স নেই')} body={tr('Try a different word, or clear the search to browse the full library.', 'অন্য শব্দ দিয়ে চেষ্টা করুন, বা পুরো লাইব্রেরি দেখতে খোঁজা মুছে ফেলুন।')} action={<GhostButton onClick={() => setSearch('')}>{tr('Clear search', 'খোঁজা মুছুন')}</GhostButton>} /></Card>)}
+        {visibleResources.length === 0 && (<Card><EmptyState icon={<IconBook className="w-5 h-5" />} title={tr('No matching resources', 'মিলে এমন রিসোর্স নেই')} body={tr('Try another word, or clear search.', 'অন্য শব্দ দেখুন, বা খোঁজা মুছুন।')} action={<GhostButton onClick={() => setSearch('')}>{tr('Clear search', 'খোঁজা মুছুন')}</GhostButton>} /></Card>)}
         {visibleResources.map((r) => {
           const fav = resourceFav(r.id);
           const sectionPercent = docProgressPercent(
@@ -323,7 +323,7 @@ export default function LearningLibrary() {
                     <h3 className="font-semibold text-mist-100">{r.title}</h3>
                     <p className="text-[13px] font-medium text-mist-500 mt-0.5">{r.source}</p>
                     <p className="text-sm text-mist-400 mt-1.5 leading-relaxed">
-                      {r.tagline}
+                      {tr(r.tagline, r.taglineBn)}
                     </p>
                   </div>
                   {fav && <IconStar filled className="w-4 h-4 text-glow-300 shrink-0" />}
@@ -365,13 +365,13 @@ export default function LearningLibrary() {
         })}
       </div>
 
-      <SectionTitle sub={tr('Borrow from a library or buy second-hand — look for authorized editions.', 'লাইব্রেরি থেকে ধার নিন বা পুরনো কিনুন — অনুমোদিত সংস্করণ খুঁজুন।')}>
+      <SectionTitle sub={tr('Library / second-hand · authorized editions', 'লাইব্রেরি / পুরনো · অনুমোদিত সংস্করণ')}>
         {tr('Recommended books', 'সুপারিশ করা বই')}
       </SectionTitle>
       <div className="space-y-3">
         {visibleBooks.length === 0 && (
           <Card>
-            <EmptyState icon={<IconBook className="w-5 h-5" />} title={query ? tr('No matching books', 'মিলে এমন বই নেই') : tr('No books yet', 'এখনও কোনো বই নেই')} body={query ? tr('Try a different word, or clear the search to see every recommendation.', 'অন্য শব্দ দিয়ে চেষ্টা করুন, বা সব সুপারিশ দেখতে খোঁজা মুছে ফেলুন।') : tr('Book recommendations will appear here when they are available.', 'বইয়ের সুপারিশ পাওয়া গেলে এখানে দেখা যাবে।')} action={query ? <GhostButton onClick={() => setSearch('')}>{tr('Clear search', 'খোঁজা মুছুন')}</GhostButton> : undefined} />
+            <EmptyState icon={<IconBook className="w-5 h-5" />} title={query ? tr('No matching books', 'মিলে এমন বই নেই') : tr('No books yet', 'এখনও কোনো বই নেই')} body={query ? tr('Try another word, or clear search.', 'অন্য শব্দ দেখুন, বা খোঁজা মুছুন।') : tr('No books yet.', 'বইয়ের সুপারিশ পাওয়া গেলে এখানে দেখা যাবে।')} action={query ? <GhostButton onClick={() => setSearch('')}>{tr('Clear search', 'খোঁজা মুছুন')}</GhostButton> : undefined} />
           </Card>
         )}
         {visibleBooks.map((b) => {
@@ -384,7 +384,7 @@ export default function LearningLibrary() {
                   <h3 className="font-semibold text-mist-100">{b.title}</h3>
                   <p className="text-[13px] font-medium text-mist-500 mt-0.5">{b.author}</p>
                   <p className="text-sm text-mist-300 mt-2 leading-relaxed">
-                    {b.why}
+                    {tr(b.why, b.whyBn)}
                   </p>
                 </div>
                 <button
@@ -451,16 +451,16 @@ export default function LearningLibrary() {
         })}
       </div>
 
-      <SectionTitle sub={tr('Plain-language meanings for words used in these summaries.', 'এই সংক্ষেপগুলোতে ব্যবহৃত শব্দের সহজ ভাষায় অর্থ।')}>
+      <SectionTitle sub={tr('Word meanings, in plain language.', 'শব্দের অর্থ, সহজ ভাষায়।')}>
         {tr('Glossary', 'শব্দকোষ')}
       </SectionTitle>
       <Card className="mb-6">
         <dl className="space-y-3">
           {GLOSSARY.map((g) => (
             <div key={g.term}>
-              <dt className="text-sm font-semibold text-mist-100">{g.term}</dt>
+              <dt className="text-sm font-semibold text-mist-100">{tr(g.term, g.termBn)}</dt>
               <dd className="text-sm text-mist-300 leading-relaxed">
-                {g.meaning}{' '}
+                {tr(g.meaning, g.meaningBn)}{' '}
                 <button type="button" className="text-glow-300 underline" onClick={() => {
                   const r = LEARNING_RESOURCES.find((x) => x.id === g.resourceId);
                   if (r) openResource(r);

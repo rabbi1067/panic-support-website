@@ -10,11 +10,13 @@ const mocks = vi.hoisted(() => ({
     string
   >,
   sendAutoEmail: vi.fn(),
+  saveTrustedContacts: vi.fn(async (...args: unknown[]) => { void args; }),
 }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../lib/trustedContacts', () => ({
   loadTrustedContacts: async () => mocks.contacts,
-  saveTrustedContacts: vi.fn(),
+  saveTrustedContacts: (...args: unknown[]) =>
+    mocks.saveTrustedContacts(...args),
   buildSupportMessage: () => 'msg',
   cleanTelNumber: (phone?: string) => phone ?? '',
   isValidEmail: (email?: string) =>
@@ -36,6 +38,15 @@ vi.mock('../lib/reachOut', () => ({
     phone
       ? `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message ?? '')}`
       : '',
+  buildWhatsAppLinkForContact: (
+    contact: { phone?: string; whatsapp?: string },
+    message?: string,
+  ) => {
+    const number = contact.whatsapp?.trim() || contact.phone;
+    return number
+      ? `https://wa.me/${number.replace(/\D/g, '')}?text=${encodeURIComponent(message ?? '')}`
+      : '';
+  },
 }));
 
 function Harness() {
@@ -71,6 +82,23 @@ describe('EmergencyNotification dialog focus', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reach out' })).toHaveFocus();
+  });
+});
+
+describe('EmergencyNotification crisis numbers', () => {
+  beforeEach(() => {
+    mocks.contacts = [];
+  });
+  it('shows one-tap 999 and Kaan Pete Roi with hours even with no contacts', () => {
+    render(<EmergencyNotification onClose={() => {}} />);
+    expect(
+      screen.getByRole('link', { name: /Call 999 first/ }),
+    ).toHaveAttribute('href', 'tel:999');
+    expect(
+      screen.getByRole('link', {
+        name: /Kaan Pete Roi 09612-119911 \(daily 3pm–3am, not 24\/7\)/,
+      }),
+    ).toHaveAttribute('href', 'tel:09612119911');
   });
 });
 
@@ -274,5 +302,71 @@ describe('EmergencyNotification auto email retry + all', () => {
     expect(screen.getByText('Preview the exact message')).toBeInTheDocument();
     expect(screen.getByText(/Off unless you tick it/)).toBeInTheDocument();
     expect(screen.getByText('How Auto email works')).toBeInTheDocument();
+  });
+});
+
+describe('EmergencyNotification SOS WhatsApp number', () => {
+  beforeEach(() => {
+    mocks.saveTrustedContacts.mockClear();
+  });
+
+  it('wa.me draft uses whatsapp, Call/SMS keep phone; hint says draft', async () => {
+    mocks.contacts = [
+      {
+        id: 'c1',
+        name: 'Mom',
+        phone: '+8801000000001',
+        whatsapp: '+8801000000009',
+      },
+      { id: 'c2', name: 'Sara', whatsapp: '+8801000000007' },
+    ];
+    render(<EmergencyNotification onClose={() => {}} />);
+    const wa = await screen.findByRole('link', { name: 'WhatsApp — Mom' });
+    expect(wa.getAttribute('href')).toContain('https://wa.me/8801000000009');
+    expect(
+      screen.getByRole('link', { name: 'Call now — Mom' }),
+    ).toHaveAttribute('href', 'tel:+8801000000001');
+    expect(
+      screen.getByRole('link', { name: 'SMS — Mom' }).getAttribute('href'),
+    ).toContain('sms:+8801000000001');
+    // WhatsApp-only contact: draft link, no Call/SMS.
+    expect(
+      screen
+        .getByRole('link', { name: 'WhatsApp — Sara' })
+        .getAttribute('href'),
+    ).toContain('https://wa.me/8801000000007');
+    expect(
+      screen.queryByRole('link', { name: 'Call now — Sara' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(/draft opens · you press send/).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/nothing is sent until you press send there/),
+    ).toBeInTheDocument();
+  });
+
+  it('quick-add saves a separate WhatsApp number', async () => {
+    mocks.contacts = [];
+    render(<EmergencyNotification onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Quick add' }));
+    fireEvent.change(screen.getByLabelText('Contact name'), {
+      target: { value: 'Ali' },
+    });
+    fireEvent.change(screen.getByLabelText(/WhatsApp number \(optional/), {
+      target: { value: '+8801000000009' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Save trusted contact' }),
+    );
+    expect(mocks.saveTrustedContacts).toHaveBeenCalledWith(
+      null,
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Ali',
+          whatsapp: '+8801000000009',
+        }),
+      ]),
+    );
   });
 });

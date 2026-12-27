@@ -39,11 +39,11 @@ describe('Toolbox', () => {
 
   it('suggests default tools when nothing is pinned, and pins from the suggestion', () => {
     render(<Toolbox tools={makeTools()} />);
-    expect(screen.getByText(/Pin the tools you use most/)).toBeInTheDocument();
+    expect(screen.getByText(/Pin your most-used tools/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pin Practice' }));
     expect(stored()).toEqual(['practice']);
     expect(screen.getByRole('button', { name: 'Practice' })).toBeInTheDocument();
-    expect(screen.queryByText(/Pin the tools you use most/)).toBeNull();
+    expect(screen.queryByText(/Pin your most-used tools/)).toBeNull();
   });
 
   it('opens the pinned tool when it is tapped', () => {

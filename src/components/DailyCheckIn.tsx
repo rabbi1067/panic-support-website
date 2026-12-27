@@ -38,6 +38,7 @@ import {
   processPendingSync,
   readLocalCheckIns,
   readPendingSync,
+  rememberWipedAt,
   recordDeletedCheckinDate,
   writeLocalCheckIns,
   type PendingSyncOp,
@@ -47,6 +48,7 @@ import {
   canonicalMoodByDate,
   canonicalSleepByDate,
   derivedDaySummary,
+  dropPreWipeCheckins,
   linkedEpisodeForDate,
   localTimezone,
   mergeCheckinDraft,
@@ -68,7 +70,10 @@ import { toReportCheckins } from '../report/adapter';
 import { downloadAllCsv } from '../report/csv';
 import { buildAllData, hasAnyData } from '../report/allData';
 import { loadLearningProgress } from '../lib/learningProgress';
-import { readEmergencyContactsState } from '../lib/emergencyContacts';
+import {
+  readEmergencyContactsState,
+  subscribeEmergencyContacts,
+} from '../lib/emergencyContacts';
 import { loadReflections } from '../lib/dramaTriangle';
 import type {
   ChatMessage,
@@ -165,6 +170,7 @@ function DailyCheckInScope() {
     error: chatError,
   } = useCollection<ChatMessage>(uid, 'chatMessages');
   const [dramaTick, setDramaTick] = useState(0);
+  const [emergencyTick, setEmergencyTick] = useState(0);
   // Local check-ins are encrypted at rest, so loading is async. Until it
   // finishes, save/delete re-read the stored entries first so a fast save
   // can never overwrite entries that have not loaded yet.
@@ -193,6 +199,9 @@ function DailyCheckInScope() {
     Record<string, number>
   >({});
   const [deletedLoaded, setDeletedLoaded] = useState(false);
+  // Delete-all generation guard: a wipe on another device must not be
+  // undone by this device's stale local check-ins (see canonicalData).
+  const [wipedAt, setWipedAt] = useState(0);
   // Bumped on save/delete so a slow initial load cannot overwrite newer
   // entries (or the saved message) when it finally resolves.
   const localVersion = useRef(0);
@@ -229,6 +238,15 @@ function DailyCheckInScope() {
           if (remoteEpisodes?.ids && !cancelled) {
             setDeletedEpisodeIds(remoteEpisodes.ids);
           }
+          const tombstones = await getUserDoc<{ wipedAt?: number }>(
+            uid,
+            'settings',
+            'dataTombstones',
+          );
+          if (typeof tombstones?.wipedAt === 'number' && !cancelled) {
+            setWipedAt(tombstones.wipedAt);
+            rememberWipedAt(uid, tombstones.wipedAt);
+          }
         } catch {
           /* local tombstones still apply */
         }
@@ -249,10 +267,20 @@ function DailyCheckInScope() {
   useEffect(() => {
     setDramaTick((x) => x + 1);
   }, [uid, tab]);
+  // Emergency contacts decrypt async into their cache; recompute the
+  // report data when the real contacts land (or change elsewhere).
+  useEffect(
+    () => subscribeEmergencyContacts(() => setEmergencyTick((x) => x + 1)),
+    [],
+  );
 
   const checkins = useMemo(() => {
     const byDate = new Map<string, CheckIn>();
-    localItems.forEach((c) => byDate.set(c.date, c));
+    dropPreWipeCheckins(
+      localItems,
+      new Set(cloudItems.map((c) => c.date)),
+      wipedAt,
+    ).forEach((c) => byDate.set(c.date, c));
     cloudItems.forEach((c) => {
       const cur = byDate.get(c.date);
       if (!cur || (c.updatedAt ?? 0) >= (cur.updatedAt ?? 0))
@@ -263,7 +291,7 @@ function DailyCheckInScope() {
     return [...byDate.values()]
       .filter((c) => (deletedDates[c.date] ?? 0) <= (c.updatedAt ?? 0))
       .sort((a, b) => a.date.localeCompare(b.date));
-  }, [localItems, cloudItems, deletedDates]);
+  }, [localItems, cloudItems, deletedDates, wipedAt]);
 
   const sleepByDate = useMemo(
     () => canonicalSleepByDate(sleepLogs),
@@ -291,7 +319,6 @@ function DailyCheckInScope() {
         drama: loadReflections(undefined, uid),
         learningProgress: loadLearningProgress(),
         emergencyContacts: readEmergencyContactsState(),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
       }),
     [
       thoughtRecords,
@@ -305,6 +332,7 @@ function DailyCheckInScope() {
       chatMessages,
       uid,
       dramaTick,
+      emergencyTick,
     ],
   );
   const hasReportData = checkins.length > 0 || hasAnyData(extraData);
@@ -435,7 +463,10 @@ function DailyCheckInScope() {
       const db = await import('../lib/db');
       if (op.kind === 'delete')
         await db.deleteItem(uid, op.collection, op.docId);
-      else if (op.kind === 'replace' && typeof db.replaceUserDoc === 'function') {
+      else if (
+        op.kind === 'replace' &&
+        typeof db.replaceUserDoc === 'function'
+      ) {
         await db.replaceUserDoc(uid, op.collection, op.docId, op.data ?? {});
       } else await db.setUserDoc(uid, op.collection, op.docId, op.data ?? {});
     });
@@ -444,6 +475,19 @@ function DailyCheckInScope() {
       retryTimer.current = window.setTimeout(() => {
         void runSync();
       }, 15000);
+    }
+    // Permanently rejected queued writes are moved aside (dead
+    // letter) so they cannot block sync forever — say so honestly
+    // instead of implying everything synced.
+    const dead = (await readPendingSync(uid)).deadLetter?.length ?? 0;
+    if (dead > 0) {
+      setSavedMsg(
+        L(
+          lang,
+          `${dead} queued change${dead === 1 ? '' : 's'} could not sync and ${dead === 1 ? 'was' : 'were'} set aside so other changes can sync. Your entries on this device are unchanged.`,
+          `${dead}টি অপেক্ষমাণ পরিবর্তন সিঙ্ক করা যায়নি, তাই বাকিগুলো সিঙ্ক হতে সেগুলো আলাদা রাখা হয়েছে। এই ডিভাইসের এন্ট্রি অপরিবর্তিত আছে।`,
+        ),
+      );
     }
     return remaining;
   };
@@ -558,7 +602,53 @@ function DailyCheckInScope() {
     return true;
   }
 
+  /** Episode ops for a plan, including hidden-duplicate cleanup. */
+  function episodeOps(action: ReturnType<typeof planEpisodeSync>): SyncOp[] {
+    const ops: SyncOp[] = [];
+    if (action.kind === 'upsert' || action.kind === 'unlink') {
+      ops.push({
+        collection: 'episodes',
+        docId: action.id,
+        kind: action.kind === 'upsert' ? 'upsert' : 'replace',
+        data: action.episode as unknown as Record<string, unknown>,
+      });
+    } else if (action.kind === 'delete') {
+      ops.push({ collection: 'episodes', docId: action.id, kind: 'delete' });
+    }
+    if (action.kind === 'delete' || action.kind === 'unlink') {
+      for (const id of action.alsoDelete ?? []) {
+        ops.push({ collection: 'episodes', docId: id, kind: 'delete' });
+      }
+      for (const extra of action.alsoUnlink ?? []) {
+        ops.push({
+          collection: 'episodes',
+          docId: extra.id,
+          kind: 'replace',
+          data: extra.episode as unknown as Record<string, unknown>,
+        });
+      }
+    }
+    return ops;
+  }
+
+  // Saving/deleting before the canonical collections load plans
+  // episode/sleep/mood sync against an empty snapshot: a fast save
+  // creates checkin_{date} beside an existing manual episode, a fast
+  // delete orphans linked docs. Ask for a moment instead.
+  const canonicalLoading =
+    uid !== null && (episodesLoading || sleepLoading || moodLoading);
+
   async function save() {
+    if (canonicalLoading) {
+      setSavedMsg(
+        L(
+          lang,
+          'Still loading your saved days — please try saving again in a moment.',
+          'আপনার সংরক্ষিত দিনগুলো এখনো লোড হচ্ছে — একটু পরে আবার সংরক্ষণ করুন।',
+        ),
+      );
+      return;
+    }
     const now = Date.now();
     const wasSleepTouched = sleepTouched.current;
     const followUps = { ...draft.followUps };
@@ -623,39 +713,26 @@ function DailyCheckInScope() {
       ];
       // Canonical episode: create/update/link, or remove/unlink when
       // panic was taken out of the check-in.
-      const episodeAction = planEpisodeSync(entry, trackerEpisodes, now);
-      if (episodeAction.kind === 'upsert') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'upsert',
-          data: episodeAction.episode as unknown as Record<string, unknown>,
-        });
-      } else if (episodeAction.kind === 'delete') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'delete',
-        });
-      } else if (episodeAction.kind === 'unlink') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'replace',
-          data: episodeAction.episode as unknown as Record<string, unknown>,
-        });
-      }
+      ops.push(...episodeOps(planEpisodeSync(entry, trackerEpisodes, now)));
       // Canonical sleep: sync when edited, or when a saved check-in
       // and the sleep log disagree. An untouched blank-draft default
       // (7h) is never fabricated into a sleep log.
       const canonicalSleep = sleepByDate.get(entry.date);
-      if (
+      // Same untouched-default guard as migration: re-saving an
+      // existing check-in whose sleep was never recorded (7h, no
+      // quality) must not fabricate a sleep log either.
+      const sleepRecorded =
         wasSleepTouched ||
-        (existing &&
-          (!canonicalSleep ||
-            canonicalSleep.hours !== entry.sleepHours ||
-            (entry.sleepQuality &&
-              canonicalSleep.quality !== entry.sleepQuality)))
+        entry.sleepHours !== 7 ||
+        Boolean(entry.sleepQuality);
+      if (
+        sleepRecorded &&
+        (wasSleepTouched ||
+          (existing &&
+            (!canonicalSleep ||
+              canonicalSleep.hours !== entry.sleepHours ||
+              (entry.sleepQuality &&
+                canonicalSleep.quality !== entry.sleepQuality))))
       ) {
         ops.push({
           collection: 'sleepLogs',
@@ -722,13 +799,23 @@ function DailyCheckInScope() {
     setSavedMsg(
       L(
         lang,
-        'Saved. Thank you for noticing your day — that itself helps.',
-        'সংরক্ষিত হয়েছে। দিনটা লক্ষ্য করার জন্য ধন্যবাদ — এটাই সাহায্য করে।',
+        'Saved.',
+        'সংরক্ষিত হয়েছে।',
       ),
     );
   }
 
   async function deleteEntry() {
+    if (canonicalLoading) {
+      setSavedMsg(
+        L(
+          lang,
+          'Still loading your saved days — please try deleting again in a moment.',
+          'আপনার সংরক্ষিত দিনগুলো এখনো লোড হচ্ছে — একটু পরে আবার মুছুন।',
+        ),
+      );
+      return;
+    }
     const now = Date.now();
     const base = localLoaded ? localItems : await readLocalCheckIns(uid);
     const nextLocal = base.filter((c) => c.date !== date);
@@ -760,34 +847,22 @@ function DailyCheckInScope() {
       // sleep-card / dashboard records for the day are separate
       // records and stay.
       const ghost: CheckIn = { ...blankCheckIn(date), panic: emptyPanic() };
-      const episodeAction = planEpisodeSync(ghost, trackerEpisodes, now);
-      if (episodeAction.kind === 'delete') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'delete',
-        });
-      } else if (episodeAction.kind === 'unlink') {
-        ops.push({
-          collection: 'episodes',
-          docId: episodeAction.id,
-          kind: 'replace',
-          data: episodeAction.episode as unknown as Record<string, unknown>,
-        });
-      }
-      const canonicalSleep = sleepByDate.get(date);
-      if (canonicalSleep?.id === sleepLogId(date)) {
+      ops.push(...episodeOps(planEpisodeSync(ghost, trackerEpisodes, now)));
+      // Delete the check-in-derived sleep/mood docs even when a newer
+      // manual doc is the canonical pick — otherwise the hidden
+      // deterministic copy resurfaces as the day's record. Manual
+      // records for the day are separate and stay.
+      if (sleepLogs.some((l) => l.id === sleepLogId(date))) {
         ops.push({
           collection: 'sleepLogs',
-          docId: canonicalSleep.id,
+          docId: sleepLogId(date),
           kind: 'delete',
         });
       }
-      const canonicalMood = moodByDate.get(date);
-      if (canonicalMood?.id === moodLogId(date)) {
+      if (moodLogs.some((l) => l.id === moodLogId(date))) {
         ops.push({
           collection: 'moodLogs',
-          docId: canonicalMood.id,
+          docId: moodLogId(date),
           kind: 'delete',
         });
       }
@@ -884,13 +959,13 @@ function DailyCheckInScope() {
         kicker={L(lang, 'Daily check-in · 2 minutes', 'দৈনিক চেক-ইন · ২ মিনিট')}
         title={L(
           lang,
-          'How was your day, really?',
-          'আজকের দিনটা আসলে কেমন ছিল?',
+          'Today’s check-in',
+          'আজকের চেক-ইন',
         )}
         sub={L(
           lang,
-          'Split your waking time, answer 5 small questions, note mood and panic. Self-reflection only — not a diagnosis.',
-          'জেগে থাকা সময় ভাগ করুন, ৫টি ছোট প্রশ্নের উত্তর দিন, মেজাজ ও প্যানিক লিখুন। আত্ম-পর্যবেক্ষণ মাত্র — রোগনির্ণয় নয়।',
+          'Time · 5 questions · mood. Not a diagnosis.',
+          'সময় · ৫ প্রশ্ন · মেজাজ। রোগনির্ণয় নয়।',
         )}
       />
       <div className="mb-5 flex flex-wrap items-center gap-2" role="tablist">
@@ -941,7 +1016,7 @@ function DailyCheckInScope() {
             <SectionTitle
               sub={L(
                 lang,
-                'Tap any card in the check-in for its example.',
+                'Tap a card for an example.',
                 'চেক-ইনে যেকোনো কার্ডে চাপ দিলে উদাহরণ পাবেন।',
               )}
             >
@@ -970,7 +1045,8 @@ function DailyCheckInScope() {
               {EXAMPLE_DAY.label[lang]}: {L(lang, 'sleep', 'ঘুম')}{' '}
               {L(lang, `${EXAMPLE_DAY.sleep}h`, `${EXAMPLE_DAY.sleep}ঘ`)} ·{' '}
               {TIME_CATEGORIES.map((c) =>
-                L(lang, 
+                L(
+                  lang,
                   `${c.name.en} ${EXAMPLE_DAY.time[c.id]}h`,
                   `${c.name.bn} ${EXAMPLE_DAY.time[c.id]}ঘ`,
                 ),
@@ -1025,8 +1101,8 @@ function DailyCheckInScope() {
             <p className="text-sm leading-relaxed text-mist-500">
               {L(
                 lang,
-                'Practice the Drama Triangle roles in the Practice tab (Mind-game practice), and turn your saved check-ins into a weekly, monthly or yearly report you can print or save as PDF.',
-                'অনুশীলন ট্যাবে ড্রামা ট্রায়াঙ্গল ভূমিকা অনুশীলন করুন (মন-খেলা অনুশীলন), আর সংরক্ষিত চেক-ইন থেকে সাপ্তাহিক, মাসিক বা বার্ষিক প্রতিবেদন বানিয়ে প্রিন্ট বা PDF হিসেবে সংরক্ষণ করুন।',
+                'Practice: Drama Triangle. Report: print / PDF.',
+                'অনুশীলন: ড্রামা ট্রায়াঙ্গল। প্রতিবেদন: প্রিন্ট / PDF।',
               )}
             </p>
             <button
@@ -1106,8 +1182,8 @@ function DailyCheckInScope() {
               <p className="text-sm leading-relaxed text-mist-500">
                 {L(
                   lang,
-                  'No saved data yet, so there is nothing honest to report. Your report uses check-ins, CBT and quick notes, episodes, sleep and mood logs — add any of those and it will grow from real data. We never fill it with sample data.',
-                  'এখনো সংরক্ষিত তথ্য নেই, তাই সত্যি করে প্রতিবেদন দেওয়ার কিছু নেই। প্রতিবেদনে চেক-ইন, CBT ও ছোট নোট, এপিসোড, ঘুম ও মেজাজের লগ — সবই ব্যবহার হয়। আমরা কখনো নমুনা তথ্য ভরি না।',
+                  'No data yet. Add a check-in, note, episode or sleep log first.',
+                  'এখনো তথ্য নেই। আগে চেক-ইন, নোট, এপিসোড বা ঘুমের লগ যোগ করুন।',
                 )}
               </p>
               <button
@@ -1132,8 +1208,8 @@ function DailyCheckInScope() {
               <p className="text-sm text-mist-500">
                 {L(
                   lang,
-                  'No check-ins yet. Your first one takes 2 minutes — patterns grow from there.',
-                  'এখনো চেক-ইন নেই। প্রথমটা ২ মিনিট — সেখান থেকেই প্যাটার্ন গড়ে ওঠে।',
+                  'No check-ins yet.',
+                  'এখনো চেক-ইন নেই।',
                 )}
               </p>
             </Card>
@@ -1189,8 +1265,8 @@ function DailyCheckInScope() {
             <SectionTitle
               sub={L(
                 lang,
-                'Sleep has its own log — here we split only waking time.',
-                'ঘুমের আলাদা লগ আছে — এখানে শুধু জেগে থাকা সময় ভাগ করি।',
+                'Waking time only.',
+                'শুধু জেগে থাকা সময়।',
               )}
             >
               {L(
@@ -1310,7 +1386,11 @@ function DailyCheckInScope() {
                       <span className="ml-auto flex items-center gap-2">
                         <button
                           type="button"
-                          aria-label={L(lang, `less ${c.name.en}`, `${c.name.bn} কমান`)}
+                          aria-label={L(
+                            lang,
+                            `less ${c.name.en}`,
+                            `${c.name.bn} কমান`,
+                          )}
                           className="h-11 w-11 shrink-0 rounded-full bg-night-900 text-mist-100"
                           onClick={() =>
                             patch({
@@ -1326,11 +1406,19 @@ function DailyCheckInScope() {
                           −
                         </button>
                         <span className="w-12 text-center font-bold text-glow-300">
-                          {L(lang, `${draft.time[c.id]}h`, `${draft.time[c.id]}ঘ`)}
+                          {L(
+                            lang,
+                            `${draft.time[c.id]}h`,
+                            `${draft.time[c.id]}ঘ`,
+                          )}
                         </span>
                         <button
                           type="button"
-                          aria-label={L(lang, `more ${c.name.en}`, `${c.name.bn} বাড়ান`)}
+                          aria-label={L(
+                            lang,
+                            `more ${c.name.en}`,
+                            `${c.name.bn} বাড়ান`,
+                          )}
                           className="h-11 w-11 shrink-0 rounded-full bg-night-900 text-mist-100"
                           onClick={() =>
                             patch({
@@ -1390,8 +1478,8 @@ function DailyCheckInScope() {
             <SectionTitle
               sub={L(
                 lang,
-                'About today only. There are no right answers, and no voice is good or bad.',
-                'শুধু আজকের বিষয়ে। সঠিক উত্তর নেই, কোনো কণ্ঠ ভালো বা খারাপ নয়।',
+                'Today only. No right answers.',
+                'শুধু আজ। সঠিক উত্তর নেই।',
               )}
             >
               {L(lang, '2 · Five small questions', '২ · পাঁচটি ছোট প্রশ্ন')}
@@ -1670,8 +1758,8 @@ function DailyCheckInScope() {
           <p className="text-xs leading-relaxed text-mist-600">
             {L(
               lang,
-              'Private by default: guest check-ins stay on this device; signed-in check-ins sync to your own account. This tool supports self-reflection and does not replace professional or emergency help.',
-              'গোপনীয়তা ডিফল্ট: অতিথি চেক-ইন এই ডিভাইসেই থাকে; সাইন-ইন থাকলে নিজের অ্যাকাউন্টে সিঙ্ক হয়। এই টুল আত্ম-পর্যবেক্ষণে সাহায্য করে, পেশাদার বা জরুরি সাহায্যের বিকল্প নয়।',
+              'Guest: this device only. Signed in: syncs to your account. Not a replacement for professional or emergency help.',
+              'অতিথি: শুধু এই ডিভাইসে। সাইন-ইন: অ্যাকাউন্টে সিঙ্ক হয়। পেশাদার বা জরুরি সাহায্যের বিকল্প নয়।',
             )}
           </p>
         </div>

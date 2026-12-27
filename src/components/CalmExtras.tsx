@@ -74,8 +74,8 @@ function OfflinePackCard() {
     <Card>
       <SectionTitle
         sub={tr(
-          'Your plan, card and calm space stay on this device and open without internet once the app has loaded here.',
-          'আপনার প্ল্যান, কার্ড আর শান্ত জায়গা এই ডিভাইসেই থাকে — একবার লোড হলে ইন্টারনেট ছাড়াও খোলে।',
+          'Plan/card/calm space: on-device, works offline after first load.',
+          'প্ল্যান/কার্ড/শান্ত জায়গা: ডিভাইসে, প্রথম লোডের পর অফলাইনেও চলে।',
         )}
       >
         {tr('Offline pack', 'অফলাইন প্যাক')}
@@ -98,8 +98,8 @@ function OfflinePackCard() {
         </li>
         <li className="text-mist-400">
           {tr(
-            'Hospital search, maps and AI chat need internet. Nothing is ever shown as sent while offline.',
-            'হাসপাতাল খোঁজা, ম্যাপ আর AI চ্যাটে ইন্টারনেট লাগবে। অফলাইনে কিছুই পাঠানো হয়েছে বলে দেখানো হয় না।',
+            'Hospitals/maps/AI need internet. Nothing shows as sent offline.',
+            'হাসপাতাল/ম্যাপ/AI-তে ইন্টারনেট লাগবে। অফলাইনে পাঠানো দেখানো হয় না।',
           )}
         </li>
       </ul>
@@ -116,8 +116,8 @@ function RehearsalCard({ setup }: { setup: CalmSetup }) {
     <Card>
       <SectionTitle
         sub={tr(
-          'Walk through your plan while calm, so it feels familiar later. Practice sends nothing to anyone.',
-          'শান্ত থাকা অবস্থায় প্ল্যানটি একবার দেখে নিন, পরে যেন চেনা লাগে। অনুশীলনে কারও কাছে কিছু পাঠানো হয় না।',
+          'Rehearse while calm. Practice sends nothing.',
+          'শান্ত থাকতে অনুশীলন করুন। কিছু পাঠানো হয় না।',
         )}
       >
         {tr('Practice my plan', 'আমার প্ল্যান অনুশীলন')}
@@ -169,8 +169,8 @@ function InsightsCard() {
     <Card>
       <SectionTitle
         sub={tr(
-          'Your own ratings, only for you. Not a medical score.',
-          'আপনার নিজের রেটিং, শুধু আপনার জন্য। কোনো চিকিৎসা স্কোর নয়।',
+          'Your ratings only. Not a medical score.',
+          'শুধু আপনার রেটিং। চিকিৎসা স্কোর নয়।',
         )}
       >
         {tr('What helps me', 'যা আমাকে সাহায্য করে')}
@@ -201,8 +201,8 @@ function InsightsCard() {
       ) : (
         <p className="mt-4 text-sm text-mist-400">
           {tr(
-            'Rate a few tools and your pattern will show here.',
-            'কয়েকটি টুলে রেটিং দিন, আপনার ধরন এখানে দেখা যাবে।',
+            'Rate tools to see your pattern.',
+            'টুলে রেটিং দিলে ধরন দেখা যাবে।',
           )}
         </p>
       )}
@@ -248,8 +248,8 @@ function PrintableCard({ setup }: { setup: CalmSetup }) {
     <Card>
       <SectionTitle
         sub={tr(
-          'Your card on paper, for your wallet or phone case. Only the words above are printed.',
-          'কাগজে আপনার কার্ড, মানিব্যাগ বা ফোনের কভারের জন্য। শুধু উপরের কথাগুলোই ছাপা হবে।',
+          'Wallet card. Only the words above print.',
+          'মানিব্যাগ কার্ড। শুধু উপরের কথাই ছাপা হবে।',
         )}
       >
         {tr('Printable card', 'ছাপানো কার্ড')}

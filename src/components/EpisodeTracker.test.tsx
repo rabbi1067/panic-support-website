@@ -102,9 +102,9 @@ describe('EpisodeTracker canonical counting', () => {
     };
     render(<EpisodeTracker />);
     // checkin doc + linked manual collapse to one panic episode.
-    expect(screen.getByText(/Today: 1 panic episode/)).toBeInTheDocument();
+    expect(screen.getByText(/Today: 1 episode/)).toBeInTheDocument();
     expect(screen.getByText('Linked to daily check-in')).toBeInTheDocument();
-    expect(screen.getByText(/already logged here/)).toBeInTheDocument();
+    expect(screen.getByText(/already here/)).toBeInTheDocument();
   });
 
   it('opens a number pad for the duration', () => {

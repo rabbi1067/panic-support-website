@@ -2,9 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import AuthScreen from './AuthScreen';
 
+const signInMock = vi.fn().mockResolvedValue(undefined);
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({
-    signIn: vi.fn(), signUp: vi.fn(), resetPassword: vi.fn(),
+    signIn: signInMock, signUp: vi.fn(), resetPassword: vi.fn(),
+    signInWithGoogle: vi.fn(),
   }),
 }));
 
@@ -37,5 +39,33 @@ describe('AuthScreen mobile keyboard hints', () => {
     expect(hint(/password/i)).toBe('done');
     fireEvent.click(screen.getByRole('button', { name: /forgot your password/i }));
     expect(hint(/email/i)).toBe('send');
+  });
+});
+
+describe('AuthScreen remember-me / shared device (F18)', () => {
+  it('defaults to remember-me and passes the choice to sign-in', async () => {
+    localStorage.clear();
+    render(<AuthScreen onGuestHelp={() => {}} />);
+    const box = screen.getByRole('checkbox', {
+      name: /remember me on this device/i,
+    });
+    expect(box).toBeChecked();
+    // Guest help is never gated by the persistence choice.
+    expect(
+      screen.getByRole('button', { name: /panic|guest|calm/i }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/email/i, { selector: 'input' }), {
+      target: { value: 'a@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/password/i, { selector: 'input' }), {
+      target: { value: 'secret123' },
+    });
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(screen.getByText(/Shared device:/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+    expect(signInMock).toHaveBeenCalledWith('a@example.com', 'secret123', {
+      rememberMe: false,
+    });
   });
 });

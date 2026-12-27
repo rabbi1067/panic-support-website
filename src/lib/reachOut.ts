@@ -417,3 +417,16 @@ export function buildWhatsAppLink(
     ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
     : '';
 }
+
+/**
+ * SOS WhatsApp draft for a trusted contact: the explicit `whatsapp`
+ * number when set, otherwise the call/SMS `phone`. Opens WhatsApp
+ * with the message pre-filled — nothing is sent until the user
+ * presses send there.
+ */
+export function buildWhatsAppLinkForContact(
+  contact: Pick<TrustedContact, 'phone' | 'whatsapp'>,
+  message: string,
+): string {
+  return buildWhatsAppLink(contact.whatsapp?.trim() || contact.phone, message);
+}

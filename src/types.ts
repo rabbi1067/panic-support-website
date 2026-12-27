@@ -26,6 +26,9 @@ export interface TrustedContact {
   name: string;
   relation?: string;
   phone?: string;
+  /** WhatsApp number when it differs from `phone`; SOS share uses
+   *  `whatsapp ?? phone` for the wa.me draft link. */
+  whatsapp?: string;
   email?: string;
   /** Optional default message tailored for this trusted person. */
   message?: string;

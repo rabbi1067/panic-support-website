@@ -72,7 +72,7 @@ export default function WebNotes({
           </button>
         )}
         <p className="text-xs leading-relaxed text-mist-600">
-          {tr('Auto-updates hourly · summaries with original source links.', 'প্রতি ঘণ্টায় নিজে থেকে হালনাগাদ হয় · মূল উৎসের লিংকসহ সংক্ষেপ।')}
+          {tr('Hourly · source links', 'প্রতি ঘণ্টায় · মূল লিংক')}
         </p>
       </div>
     </div>

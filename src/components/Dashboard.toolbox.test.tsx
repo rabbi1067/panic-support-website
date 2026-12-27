@@ -213,9 +213,9 @@ describe('Dashboard', () => {
     state.user = null;
     const onMore = vi.fn();
     renderDashboard({ onMore });
-    expect(screen.getByText(/browsing as a guest/)).toBeInTheDocument();
+    expect(screen.getByText(/Guest: check-in stays/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Mood faces save to an account/),
+      screen.getByText(/Guest mood stays/),
     ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('button', { name: /Do today's check-in/ }),
@@ -232,44 +232,22 @@ describe('Dashboard', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a visible Sign out on the dashboard and signs out via AuthContext', async () => {
+  it('hero has no Sign out (Settings account card owns it)', () => {
     renderDashboard();
-    const button = screen.getByRole('button', {
-      name: 'Sign out (sam@example.com)',
-    });
-    expect(button).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Sign in' }),
-    ).not.toBeInTheDocument();
-    fireEvent.click(button);
-    expect(state.logOut).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText('Signing out…')).toBeInTheDocument();
-  });
-
-  it('sign-out failure is shown and the button can be retried', async () => {
-    state.logOut.mockRejectedValueOnce(new Error('offline'));
-    renderDashboard();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Sign out (sam@example.com)' }),
-    );
-    expect(
-      await screen.findByText(/Sign-out did not finish/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Sign out (sam@example.com)' }),
-    ).toBeEnabled();
-  });
-
-  it('guest sees Sign in instead of Sign out', () => {
-    state.user = null;
-    const onSignIn = vi.fn();
-    renderDashboard({ onSignIn });
     expect(
       screen.queryByRole('button', { name: /Sign out/ }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(onSignIn).toHaveBeenCalledTimes(1);
-    expect(state.logOut).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open practice' }),
+    ).toBeInTheDocument();
+  });
+
+  it('guest hero has no Sign in/out (header sm+ and Settings own it)', () => {
+    state.user = null;
+    renderDashboard();
+    expect(screen.queryByRole('button', { name: /Sign out/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 
   it('loading shows a loading state instead of flashing empty tiles', () => {

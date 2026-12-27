@@ -185,7 +185,7 @@ describe('DailyCheckIn account-scoped storage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save check-in/ }));
     expect(
       await screen.findByRole('status', {}, { timeout: 5000 }),
-    ).toHaveTextContent(/Saved\. Thank you/);
+    ).toHaveTextContent(/Saved\./);
 
     const saved = await readLocalCheckIns('user-a');
     expect(saved).toHaveLength(1);

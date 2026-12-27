@@ -817,8 +817,8 @@ export default function RoutineReminders() {
             </SectionTitle>
             <p className="text-sm leading-relaxed text-mist-500">
               {tr(
-                'Reminders fire only while this app is open (tab or installed app). For phone reminders when it is closed, export to your calendar.',
-                'অ্যাপ খোলা থাকলেই (ট্যাব বা ইনস্টল করা অ্যাপ) রিমাইন্ডার আসবে। বন্ধ থাকলেও ফোনে মনে করাতে ক্যালেন্ডারে এক্সপোর্ট করুন।',
+                'App open only. Closed-app reminders: export to calendar.',
+                'শুধু অ্যাপ খোলা থাকলে। বন্ধ অ্যাপে: ক্যালেন্ডারে এক্সপোর্ট করুন।',
               )}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -856,28 +856,28 @@ export default function RoutineReminders() {
             {permission === 'denied' && (
               <p role="status" className="mt-3 text-sm text-mist-500">
                 {tr(
-                  'Notifications are blocked in this browser. You can allow them in browser settings, or use the calendar export.',
-                  'এই ব্রাউজারে নোটিফিকেশন বন্ধ আছে। ব্রাউজার সেটিংস থেকে চালু করতে পারেন, অথবা ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                  'Notifications blocked. Allow in browser settings, or export to calendar.',
+                  'নোটিফিকেশন বন্ধ। ব্রাউজার সেটিংসে চালু করুন, বা ক্যালেন্ডারে এক্সপোর্ট করুন।',
                 )}
               </p>
             )}
             {permission === 'unsupported' && (
               <p role="status" className="mt-3 text-sm text-mist-500">
                 {tr(
-                  'Notifications are not supported in this browser. Use the calendar export.',
-                  'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়। ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                  'No notifications here. Export to calendar.',
+                  'এখানে নোটিফিকেশন নেই। ক্যালেন্ডারে এক্সপোর্ট করুন।',
                 )}
               </p>
             )}
             <p className="mt-4 text-xs leading-relaxed text-mist-600">
               {signedIn
                 ? tr(
-                    'Reminders only — follow your doctor’s prescription. This app gives no medical advice. Your list is saved to your account database and syncs across your devices; reminders still fire only while the app is open, so use the calendar export for closed-app reminders.',
-                    'শুধু মনে করিয়ে দেওয়া — চিকিৎসকের প্রেসক্রিপশন মেনে চলুন। এই অ্যাপ চিকিৎসা পরামর্শ দেয় না। আপনার তালিকা আপনার অ্যাকাউন্টের ডেটাবেসে সংরক্ষিত হয় এবং সব ডিভাইসে সিঙ্ক হয়; রিমাইন্ডার শুধু অ্যাপ খোলা থাকলেই আসে, তাই অ্যাপ বন্ধ থাকলে মনে করিয়ে দিতে ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                    'Reminders only — follow your doctor’s prescription. No medical advice. List syncs to your account; reminders fire only while the app is open (calendar export for closed-app).',
+                    'শুধু মনে করিয়ে দেওয়া — চিকিৎসকের প্রেসক্রিপশন মেনে চলুন। চিকিৎসা পরামর্শ নয়। তালিকা অ্যাকাউন্টে সিঙ্ক হয়; রিমাইন্ডার শুধু অ্যাপ খোলা থাকলে (বন্ধ অ্যাপে ক্যালেন্ডার এক্সপোর্ট)।',
                   )
                 : tr(
-                    'Reminders only — follow your doctor’s prescription. This app gives no medical advice. As a guest, your list stays on this device only; signing in does not move this guest list into an account. To move it yourself, export your guest data in Settings before signing in, then restore that backup in the account. Reminders fire only while the app is open — use the calendar export for closed-app reminders.',
-                    'শুধু মনে করিয়ে দেওয়া — চিকিৎসকের প্রেসক্রিপশন মেনে চলুন। এই অ্যাপ চিকিৎসা পরামর্শ দেয় না। অতিথি হিসেবে আপনার তালিকা শুধু এই ডিভাইসেই থাকে; সাইন ইন করলে এই অতিথি তালিকা কোনো অ্যাকাউন্টে চলে যায় না। নিজে সরাতে চাইলে সাইন ইন করার আগে সেটিংস থেকে অতিথি ডেটা রপ্তানি করুন, তারপর অ্যাকাউন্টে সেই ব্যাকআপ ফিরিয়ে আনুন। রিমাইন্ডার শুধু অ্যাপ খোলা থাকলেই আসে — অ্যাপ বন্ধ থাকলে মনে করিয়ে দিতে ক্যালেন্ডার এক্সপোর্ট ব্যবহার করুন।',
+                    'Reminders only — follow your doctor’s prescription. No medical advice. Guest list stays on this device; sign-in doesn’t move it (export in Settings first, restore after). Reminders fire only while the app is open.',
+                    'শুধু মনে করিয়ে দেওয়া — চিকিৎসকের প্রেসক্রিপশন মেনে চলুন। চিকিৎসা পরামর্শ নয়। অতিথি তালিকা এই ডিভাইসেই থাকে; সাইন-ইনে সরে না (আগে সেটিংস থেকে রপ্তানি, পরে ফিরিয়ে আনুন)। রিমাইন্ডার শুধু অ্যাপ খোলা থাকলে।',
                   )}
             </p>
           </Card>

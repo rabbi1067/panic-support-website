@@ -1,7 +1,9 @@
 /**
- * Faith Corner — an OPTIONAL, separate space for spiritual reflection.
- * General motivational notes and Islamic content remain clearly separated.
- * Time-by-time auto-updating cards rotate hourly with verified sources.
+ * Faith Corner — an OPTIONAL, separate space for reflection (#350).
+ * A neutral chooser offers Islam, Hinduism, Christianity, and
+ * secular/agnostic reflection side by side; nothing is pre-selected
+ * or pushed, and only the path the user self-selects is shown.
+ * General motivational notes remain clearly separated from all of it.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -48,6 +50,8 @@ import {
 import { IconHands } from './icons';
 import { useIslamicComfort } from '../context/IslamicComfortContext';
 import DhikrCounter from './DhikrCounter';
+import FaithChooser from './FaithChooser';
+import FaithPathSection from './FaithPathSection';
 
 function QuranCard({
   title,
@@ -109,9 +113,9 @@ function QuranCard({
 export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}) {
   const { user } = useAuth();
   const { tr } = useLanguage();
-  // Islamic content is hidden unless the user explicitly opts in (#125).
-  const { optedIn: islamicOptedIn, setOptedIn: setIslamicOptedIn } =
-    useIslamicComfort();
+  // Faith content is hidden until the user self-selects a path
+  // (#350); islamicOptedIn is true only for the Islam path.
+  const { faithChoice, optedIn: islamicOptedIn } = useIslamicComfort();
   const uid = user?.uid ?? null;
   const { items, error: loadError } = useCollection<FaithNote>(uid, 'faithNotes');
   const { items: adminContent } = useSiteContent(['faith', 'motivational']);
@@ -202,12 +206,21 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
   return (
     <Screen>
       <PageHeader
-        kicker="Optional · Auto-updates hourly"
-        title="Quotes & Faith corner"
+        kicker={tr(
+          'Optional · Auto-updates hourly',
+          'ঐচ্ছিক · প্রতি ঘণ্টায় হালনাগাদ হয়',
+        )}
+        title={tr('Quotes & Faith corner', 'উক্তি ও বিশ্বাসের কোণ')}
         sub={
-          islamicOptedIn
-            ? 'Motivational reflections for anyone, plus optional verified Islamic reflections.'
-            : 'Motivational reflections for anyone. Islamic comfort content is available if you choose to turn it on below.'
+          faithChoice !== null
+            ? tr(
+                'Notes + your chosen path',
+                'নোট + আপনার বেছে নেওয়া পথ',
+              )
+            : tr(
+                'Notes for anyone. Faith content only if you choose a path.',
+                'সবার জন্য নোট। ধর্মীয় বিষয় শুধু পথ বাছলেই।',
+              )
         }
       />
       <LoadErrorNotice message={loadError} />
@@ -287,7 +300,12 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         )}
       </div>
 
-      <SectionTitle sub="General supportive notes for anyone in a hard moment — separate from the Islamic content below.">
+      <SectionTitle
+        sub={tr(
+          'For anyone, separate from faith content below.',
+          'সবার জন্য, নিচের ধর্মীয় বিষয় থেকে আলাদা।',
+        )}
+      >
         Motivational notes
       </SectionTitle>
       <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -301,50 +319,50 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         ))}
       </div>
 
-      <SectionTitle sub="Short summaries from motivational speakers, with links to the original web sources.">
+      <SectionTitle sub="Summaries · source links">
         Notes from motivational speakers
       </SectionTitle>
       <WebNotes notes={MOTIVATIONAL_WEB_NOTES} ariaLabel="motivational speaker notes" />
 
-      <SectionTitle sub="Optional Qur’an and dua content for practicing Muslims who choose to see it.">
-        Islamic reflections
+      <SectionTitle
+        sub={tr(
+          'Equal options. Nothing pre-selected. Change/clear anytime.',
+          'সমান বিকল্প। কিছুই আগে থেকে বেছে দেওয়া নয়। যেকোনো সময় বদলান/মুছুন।',
+        )}
+      >
+        {tr('Faith & reflection choice', 'ধর্ম ও ভাবনার পছন্দ')}
       </SectionTitle>
+      <Card className="mb-8">
+        <FaithChooser />
+      </Card>
 
-      {!islamicOptedIn ? (
+      {faithChoice === null && (
         <Card className="mb-8">
-          <p className="mb-3 text-sm leading-relaxed text-mist-300">
-            Islamic comfort content — verified Qur’an verses, duas, and notes
-            from sheikhs — is hidden by default and kept separate from the
-            general motivational notes above. If you are a practicing Muslim
-            and would like to see it, you can turn it on. It is offered as a
-            faith practice, not as medical treatment, and your choice stays
-            only on this device.
+          <p className="text-sm leading-relaxed text-mist-300">
+            {tr(
+              'No path chosen — you never have to choose one.',
+              'কোনো পথ বাছা হয়নি — বাছতেই হবে এমন নয়।',
+            )}
           </p>
-          <button
-            type="button"
-            onClick={() => setIslamicOptedIn(true)}
-            className="inline-flex min-h-11 items-center rounded-full border border-glow-400/40 bg-glow-500/15 px-4 py-2 text-sm font-semibold text-glow-300 hover:bg-glow-500/25"
-          >
-            Show Islamic comfort content
-          </button>
         </Card>
-      ) : (
-        <>
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs leading-relaxed text-mist-500">
-              Shown because you turned it on. You can hide it again at any
-              time; nothing about this choice leaves this device.
-            </p>
-            <button
-              type="button"
-              onClick={() => setIslamicOptedIn(false)}
-              className="inline-flex min-h-10 items-center rounded-full border border-night-700 px-3 py-1.5 text-xs font-medium text-mist-300 hover:text-mist-50"
-            >
-              Hide Islamic comfort content
-            </button>
-          </div>
+      )}
 
-      <SectionTitle sub="Tap to count, one-handed, at your own pace. No streaks or scores.">
+      {faithChoice !== null && faithChoice !== 'islam' && (
+        <FaithPathSection choice={faithChoice} />
+      )}
+
+      {islamicOptedIn && (
+        <>
+          <SectionTitle
+            sub={tr(
+              'Shown because you chose Islam.',
+              'আপনি ইসলাম বেছেছেন বলেই দেখানো হচ্ছে।',
+            )}
+          >
+            {tr('Islamic reflections', 'ইসলামিক ভাবনা')}
+          </SectionTitle>
+
+      <SectionTitle sub="Tap to count. No scores.">
         Dhikr counter
       </SectionTitle>
       <DhikrCounter />
@@ -355,7 +373,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         </div>
       )}
 
-      <SectionTitle sub="Short summaries from sheikhs and scholars, with links to the original web sources. For practicing Muslim users who choose to read them.">
+      <SectionTitle sub="Summaries · source links">
         Notes from sheikhs
       </SectionTitle>
       <WebNotes notes={SHEIKH_WEB_NOTES} ariaLabel="sheikh notes" />
@@ -391,7 +409,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         </a>
       </Card>
 
-      <SectionTitle sub="A verse of remembrance with its own recitation.">
+      <SectionTitle sub="With recitation.">
         Ayatul Kursi
       </SectionTitle>
       <QuranCard {...AYATUL_KURSI} className="mb-8" />
@@ -418,7 +436,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         ))}
       </div>
 
-      <SectionTitle sub="The supplication of Prophet Yunus (Jonah), from the Qur’an.">
+      <SectionTitle sub="Prophet Yunus (Jonah), Qur’an.">
         Dua Yunus
       </SectionTitle>
       <Card className="mb-8">
@@ -454,7 +472,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         </p>
       </Card>
 
-      <SectionTitle sub="The supplications and Qur’anic passages you shared, with references.">
+      <SectionTitle sub="With references.">
         Ism-e-Azam
       </SectionTitle>
       <div className="mb-8 grid gap-3 lg:grid-cols-2">
@@ -520,7 +538,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
         ))}
       </div>
 
-      <SectionTitle sub="Other verses you mentioned in connection with these names.">
+      <SectionTitle sub="Related verses.">
         More Qur’anic passages
       </SectionTitle>
       <div className="mb-8 grid gap-3 lg:grid-cols-2">
@@ -555,8 +573,8 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
           <Card className="h-fit border-glow-400/25 bg-glow-500/10">
             <p className="text-sm leading-relaxed text-mist-100">
               {tr(
-                'Reading here works as a guest. Saving gratitude and reflection notes needs an account, so they stay private and follow you across devices.',
-                'এখানে পড়া অতিথি হিসেবেই করা যায়। কৃতজ্ঞতা ও ভাবনার নোট সংরক্ষণ করতে অ্যাকাউন্ট লাগবে, যাতে তা ব্যক্তিগত থাকে এবং সব ডিভাইসে পাওয়া যায়।',
+                'Guest reading OK. Saving notes needs an account.',
+                'অতিথি পড়তে পারবেন। নোট সংরক্ষণে অ্যাকাউন্ট লাগবে।',
               )}
             </p>
             {onSignIn && (
@@ -623,7 +641,7 @@ export default function FaithCorner({ onSignIn }: { onSignIn?: () => void } = {}
               <EmptyState
                 icon={<IconHands className="h-5 w-5" />}
                 title="No entries yet"
-                body="Gratitude and reflection, written in your own words, kept private."
+                body="Your words, private."
               />
             </Card>
           ) : (

@@ -53,7 +53,7 @@ describe('DailyCheckIn', () => {
     localStorage.removeItem('psw_daily_checkins_guest');
     render(<DailyCheckIn />);
     fireEvent.click(screen.getByRole('tab', { name: /Report \(PDF\)/i }));
-    expect(await screen.findByText(/nothing honest to report/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Guest, no data on this device yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Weekly/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download CSV/i })).toBeDisabled();
   });

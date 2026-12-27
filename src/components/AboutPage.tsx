@@ -51,7 +51,7 @@ const copy = {
     heroKicker: 'Panic Support, My Recovery Space',
     heroTitle: 'Built by someone who knows the 3 a.m. fear.',
     heroBody:
-      'A calm, private companion for panic attacks, made from lived experience, open source, and free for anyone who needs it.',
+      'Calm, private, free. Open source.',
     storyTitle: 'The evening it began',
     story: [
       'It started one ordinary evening at home, over a plate of beef and khichuri. A sudden pain in the chest. Probably gastric, probably acidity. That is what everyone said, and what I wanted to believe.',
@@ -64,48 +64,48 @@ const copy = {
     why: 'Because in the middle of a panic attack, you do not need a lecture. You need one calm screen, one breathing rhythm, one reminder that this wave will pass, and proof, from your own history, that it has passed before.',
     featuresTitle: 'What is inside',
     features: [
-      ['Panic Mode', 'One tap to grounding, breathing, and reassurance, even as a guest, no account needed.'],
-      ['Breathing & grounding', 'Guided rhythms and 5-4-3-2-1 exercises to ride out the wave.'],
-      ['Thought records', 'CBT-style notes: what you thought, felt, and did, and what actually happened.'],
-      ['Episode tracking', 'Log attacks and recovery time, and watch your own pattern change.'],
-      ['Calm games', 'Small games to keep a racing brain gently busy.'],
+      ['Panic Mode', 'Grounding & breathing, no account.'],
+      ['Breathing & grounding', 'Breathing + 5-4-3-2-1.'],
+      ['Thought records', 'Thought · felt · did · happened.'],
+      ['Episode tracking', 'Attacks + recovery time.'],
+      ['Calm games', 'Small calm games.'],
       ['Bangla & English', 'The whole core experience in both languages.'],
-      ['Faith corner', 'Optional Islamic comfort and dhikr counter, only if you want it.'],
-      ['Private by design', 'PIN lock, verified accounts, and your data stays yours.'],
+      ['Faith corner', 'Only the path you choose. Nothing pre-selected.'],
+      ['Private by design', 'PIN lock · your data stays yours'],
     ],
     missionTitle: 'Our mission',
     mission: 'Nobody should face a panic attack feeling completely alone.',
     visionTitle: 'Our vision',
     vision:
-      'Calm, private, free support in Bangla and English, on any phone, at any hour, without shame.',
+      'Bangla + English, any phone, any hour.',
     futureTitle: 'Where it is going',
     future:
-      'Shaped by the community: a sleep wind-down routine, mood and episode charts, gentle reminders, more guided audio, and more languages. Ideas and votes live in our pinned GitHub discussion. Come tell us what you need.',
+      'Sleep routine, charts, reminders, more audio/languages. Ideas: pinned GitHub discussion.',
     contributorsTitle: 'Built together',
     contributorsBody:
-      'Open source, improved by kind people around the world. Thank you to every contributor:',
+      'Thank you to every contributor:',
     contributorsMore: (n: number) => `+${n} more`,
     contributorsLess: 'Show less',
     aboutTitle: 'About the maker',
     about:
-      'I am Abid Hasan, a computer science student from Bangladesh, learning in public and building in the open. This app is my recovery space, and now, I hope, a little bit yours too.',
+      'I’m Abid Hasan, a CS student from Bangladesh. This is my recovery space — now a little bit yours too.',
     supportTitle: 'Contribute and support us',
     supportBody:
-      'This app is free and open source, and it grows with kind people. Pick a small good first issue, star the repo so others can find it, join the discussion about what comes next, or simply share it with someone who might need a calmer night. Every bit of support helps it reach the next person.',
+      'Free & open source. Pick an issue, star the repo, join the discussion, or share it.',
     supportCode: 'Contribute code',
     supportStar: 'Star on GitHub',
     supportDiscuss: 'Join the discussion',
     supportShare: 'Share the app',
     cta: 'Open your calm space',
     disclaimer:
-      'Panic Support is a self-help companion, not medical advice and not a substitute for professional care. If you feel unsafe or have chest pain, please seek urgent medical help.',
+      'Panic Support is a self-help companion, not medical advice and not a substitute for professional care. If you feel unsafe or have chest pain, call 999 first (free, 24/7) or seek urgent medical help. Kaan Pete Roi 09612-119911 is open daily 3pm–3am (not 24/7).',
   },
   bn: {
     back: 'অ্যাপে ফিরে যান',
     heroKicker: 'Panic Support, আমার রিকভারি স্পেস',
     heroTitle: 'যে নিজে রাত ৩টার ভয় চেনে, তারই বানানো।',
     heroBody:
-      'প্যানিক অ্যাটাকের জন্য শান্ত, প্রাইভেট সঙ্গী, নিজের অভিজ্ঞতা থেকে বানানো, ওপেন সোর্স, আর যার দরকার তার জন্য ফ্রি।',
+      'শান্ত, প্রাইভেট, ফ্রি। ওপেন সোর্স।',
     storyTitle: 'যে সন্ধ্যায় শুরু হয়েছিল',
     story: [
       'শুরুটা ছিল বাড়িতে এক সাধারণ সন্ধ্যায়, গরুর মাংস আর খিচুড়ির প্লেট সামনে নিয়ে। হঠাৎ বুকে ব্যথা। নিশ্চয়ই গ্যাস্ট্রিক, নিশ্চয়ই অ্যাসিডিটি। সবাই তাই বলল, আমিও তাই বিশ্বাস করতে চাইলাম।',
@@ -118,41 +118,41 @@ const copy = {
     why: 'কারণ প্যানিক অ্যাটাকের মাঝখানে লেকচার দরকার হয় না। দরকার একটা শান্ত স্ক্রিন, একটা শ্বাসের ছন্দ, একটা মনে করিয়ে দেওয়া যে এই ঢেউটা কেটে যাবে, আর নিজের ইতিহাস থেকে প্রমাণ, আগেও কেটে গেছে।',
     featuresTitle: 'ভেতরে যা আছে',
     features: [
-      ['Panic Mode', 'এক ট্যাপে গ্রাউন্ডিং, শ্বাস আর আশ্বাস, গেস্ট হিসেবেও, অ্যাকাউন্ট ছাড়াই।'],
-      ['শ্বাস ও গ্রাউন্ডিং', 'ঢেউটা পার হওয়ার জন্য গাইডেড ছন্দ আর 5-4-3-2-1 অনুশীলন।'],
-      ['চিন্তার রেকর্ড', 'CBT ধাঁচের নোট: কী ভেবেছিলেন, অনুভব করেছিলেন, করেছিলেন, আর আসলে কী ঘটেছিল।'],
-      ['এপিসোড ট্র্যাকিং', 'অ্যাটাক আর সুস্থ হওয়ার সময় লিখুন, নিজের প্যাটার্ন বদলাতে দেখুন।'],
-      ['শান্ত গেম', 'দৌড়ানো মস্তিষ্ককে আলতো ব্যস্ত রাখার ছোট গেম।'],
+      ['Panic Mode', 'গ্রাউন্ডিং ও শ্বাস, অ্যাকাউন্ট ছাড়াই।'],
+      ['শ্বাস ও গ্রাউন্ডিং', 'শ্বাস + 5-4-3-2-1।'],
+      ['চিন্তার রেকর্ড', 'ভাবনা · অনুভব · কাজ · ফল।'],
+      ['এপিসোড ট্র্যাকিং', 'অ্যাটাক + সুস্থ হওয়ার সময়।'],
+      ['শান্ত গেম', 'ছোট শান্ত খেলা।'],
       ['বাংলা ও ইংরেজি', 'পুরো মূল অভিজ্ঞতা দুই ভাষাতেই।'],
-      ['বিশ্বাসের কোণ', 'ঐচ্ছিক ইসলামিক সান্ত্বনা আর জিকির কাউন্টার, শুধু আপনি চাইলে।'],
-      ['ডিজাইনেই প্রাইভেট', 'PIN লক, যাচাই করা অ্যাকাউন্ট, আর আপনার ডেটা আপনারই।'],
+      ['বিশ্বাসের কোণ', 'শুধু আপনার বেছে নেওয়া পথ। কিছুই আগে থেকে নয়।'],
+      ['ডিজাইনেই প্রাইভেট', 'PIN লক · আপনার ডেটা আপনারই'],
     ],
     missionTitle: 'আমাদের মিশন',
     mission: 'কেউ যেন সম্পূর্ণ একা অনুভব করে প্যানিক অ্যাটাকের মুখোমুখি না হয়।',
     visionTitle: 'আমাদের ভিশন',
     vision:
-      'বাংলা ও ইংরেজিতে শান্ত, প্রাইভেট, ফ্রি সাপোর্ট, যেকোনো ফোনে, যেকোনো সময়, লজ্জা ছাড়া।',
+      'বাংলা + ইংরেজি, যেকোনো ফোন, যেকোনো সময়।',
     futureTitle: 'যেদিকে যাচ্ছে',
     future:
-      'কমিউনিটির মতামতে গড়া: ঘুমের উইন্ড-ডাউন রুটিন, মুড আর এপিসোড চার্ট, আলতো রিমাইন্ডার, আরও গাইডেড অডিও, আরও ভাষা। আইডিয়া আর ভোট আমাদের পিন করা GitHub আলোচনায়। এসে বলুন আপনার কী দরকার।',
+      'ঘুমের রুটিন, চার্ট, রিমাইন্ডার, আরও অডিও/ভাষা। আইডিয়া: পিন করা GitHub আলোচনা।',
     contributorsTitle: 'একসাথে বানানো',
     contributorsBody:
-      'ওপেন সোর্স, সারা বিশ্বের সদয় মানুষের হাতে উন্নত। প্রতিটি কন্ট্রিবিউটরকে ধন্যবাদ:',
+      'প্রতিটি কন্ট্রিবিউটরকে ধন্যবাদ:',
     contributorsMore: (n: number) => `আরও ${n} জন`,
     contributorsLess: 'কম দেখান',
     aboutTitle: 'নির্মাতা সম্পর্কে',
     about:
-      'আমি আবিদ হাসান, বাংলাদেশের একজন কম্পিউটার সায়েন্স শিক্ষার্থী, প্রকাশ্যে শিখছি আর খোলামেলাভাবে বানাচ্ছি। এই অ্যাপ আমার রিকভারি স্পেস, এখন আশা করি, একটুখানি আপনারও।',
+      'আমি আবিদ হাসান, বাংলাদেশের CS শিক্ষার্থী। এটা আমার রিকভারি স্পেস — এখন একটুখানি আপনারও।',
     supportTitle: 'কন্ট্রিবিউট করুন, পাশে থাকুন',
     supportBody:
-      'এই অ্যাপ ফ্রি আর ওপেন সোর্স, আর এটি বড় হয় সদয় মানুষের হাতে। ছোট একটা গুড ফার্স্ট ইস্যু নিন, রিপোতে স্টার দিন যাতে অন্যরা খুঁজে পায়, পরের আপডেট নিয়ে আলোচনায় যোগ দিন, অথবা শুধু শেয়ার করুন এমন কারো কাছে যার শান্ত একটা রাত দরকার। আপনার প্রতিটি সাপোর্ট এটিকে পরের মানুষের কাছে পৌঁছে দেয়।',
+      'ফ্রি ও ওপেন সোর্স। ইস্যু নিন, স্টার দিন, আলোচনায় যোগ দিন, বা শেয়ার করুন।',
     supportCode: 'কোড কন্ট্রিবিউট করুন',
     supportStar: 'GitHub এ স্টার দিন',
     supportDiscuss: 'আলোচনায় যোগ দিন',
     supportShare: 'অ্যাপটি শেয়ার করুন',
     cta: 'আপনার শান্ত জায়গা খুলুন',
     disclaimer:
-      'Panic Support একটি সেলফ-হেল্প সঙ্গী, চিকিৎসা পরামর্শ নয় এবং পেশাদার চিকিৎসার বিকল্প নয়। অনিরাপদ বোধ করলে বা বুকে ব্যথা হলে অনুগ্রহ করে জরুরি চিকিৎসা নিন।',
+      'Panic Support একটি সেলফ-হেল্প সঙ্গী, চিকিৎসা পরামর্শ নয় এবং পেশাদার চিকিৎসার বিকল্প নয়। অনিরাপদ বোধ করলে বা বুকে ব্যথা হলে প্রথমে 999-এ কল করুন (ফ্রি, ২৪ ঘণ্টা) বা জরুরি চিকিৎসা নিন। কান পেতে রই 09612-119911 প্রতিদিন বিকেল ৩টা–রাত ৩টা খোলা (২৪ ঘণ্টা নয়)।',
   },
 } as const;
 
@@ -170,7 +170,7 @@ function ContributorChip({ person }: { person: Contributor }) {
         `${person.name} (@${person.login}) on GitHub`,
         `${person.name} (@${person.login}) GitHub-এ`,
       )}
-      className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
+      className="border-night-700/70 bg-night-900/75 hover:border-glow-400/40 flex min-h-11 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 transition"
     >
       {avatarFailed ? (
         <span
@@ -222,7 +222,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
     : contributors.slice(0, CONTRIBUTOR_CAP);
   const hiddenContributors = contributors.length - visibleContributors.length;
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6">
+    <main className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6 lg:max-w-4xl xl:max-w-5xl 2xl:max-w-6xl">
       <button
         type="button"
         onClick={onExit}
@@ -262,7 +262,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                   aria-hidden="true"
                   className="bg-glow-400 absolute -left-[31px] top-5 h-2.5 w-2.5 rounded-full sm:-left-[47px]"
                 />
-                <p className="text-mist-300 text-base leading-loose sm:text-lg">{para}</p>
+                <p className="text-mist-300 max-w-[68ch] text-base leading-loose sm:text-lg">{para}</p>
               </div>
             </Reveal>
           ))}
@@ -351,7 +351,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <button
                 type="button"
                 onClick={() => setShowAllContributors(true)}
-                className="border-glow-400/40 text-glow-300 hover:border-glow-400/70 flex min-h-9 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+                className="border-glow-400/40 text-glow-300 hover:border-glow-400/70 flex min-h-11 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
               >
                 {c.contributorsMore(hiddenContributors)}
               </button>
@@ -362,7 +362,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
               <button
                 type="button"
                 onClick={() => setShowAllContributors(false)}
-                className="border-night-700/70 text-mist-300 hover:border-glow-400/40 flex min-h-9 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
+                className="border-night-700/70 text-mist-300 hover:border-glow-400/40 flex min-h-11 items-center rounded-full border px-3 py-1.5 text-sm font-medium transition"
               >
                 {c.contributorsLess}
               </button>
@@ -388,7 +388,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
                 href="https://github.com/hasan2733/panic-support-website/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"
                 target="_blank"
                 rel="noreferrer"
-                className="bg-glow-500 hover:bg-glow-400 rounded-full px-6 py-3 font-semibold text-white transition"
+                className="bg-glow-400 hover:bg-glow-300 text-on-accent inline-flex min-h-11 items-center rounded-full px-6 py-3 font-semibold transition"
               >
                 {c.supportCode}
               </a>
@@ -426,7 +426,7 @@ export default function AboutPage({ onExit }: { onExit: () => void }) {
           <button
             type="button"
             onClick={onExit}
-            className="bg-glow-500 hover:bg-glow-400 rounded-full px-8 py-3.5 font-semibold text-white transition"
+            className="bg-glow-400 hover:bg-glow-300 text-on-accent rounded-full px-8 py-3.5 font-semibold transition"
           >
             {c.cta}
           </button>

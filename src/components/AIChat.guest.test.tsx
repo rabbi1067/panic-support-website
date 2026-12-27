@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AIChat from './AIChat';
 import { addItem } from '../lib/db';
@@ -34,13 +34,15 @@ describe('AIChat as guest (no account)', () => {
 
   it('sends via the Offline CBT Guide, keeps turns in-session, never writes Firestore', async () => {
     render(<AIChat onSettings={() => undefined} />);
-    expect(screen.getByText(/Guest chat:/)).toBeInTheDocument();
+    // Guest/privacy facts are collapsed by default, 1 tap away via Info.
+    expect(screen.queryByText(/Guest: this session only/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Info' }));
+    expect(screen.getByText(/Guest: this session only/)).toBeInTheDocument();
+    expect(screen.getByText(/external AI provider/)).toBeInTheDocument();
 
-    const group = screen.getByRole('group', {
-      name: 'Choose keyless AI model',
-    });
-    fireEvent.click(
-      within(group).getByRole('button', { name: 'Offline CBT Guide' }),
+    fireEvent.change(
+      screen.getByRole('combobox', { name: 'Choose keyless AI model' }),
+      { target: { value: 'local:cbt-coach' } },
     );
     fireEvent.change(screen.getByLabelText('Chat message'), {
       target: { value: 'I feel panicky right now' },

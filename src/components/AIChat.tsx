@@ -10,7 +10,7 @@
  * Strict provider separation: user's OpenRouter key is never sent to
  * keyless providers, and prompts always travel in POST JSON bodies.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCollection } from '../hooks/useCollection';
 import {
@@ -31,11 +31,14 @@ import {
   type KeylessModelOption,
 } from '../lib/chatProvider';
 import {
+  CHAT_PROMPT_VERSION,
+  appendCrisisSafetyBlock,
   buildChatHistory,
   buildKeylessChatRequest,
   buildChatRequest,
   getReplyLimits,
   isCrisisMessage,
+  BASE_SYSTEM_PROMPT as SYSTEM_PROMPT,
 } from '../lib/chatRequest';
 import { ChatStreamError, readChatStream } from '../lib/chatStream';
 import { useSlowReply } from '../hooks/useSlowReply';
@@ -61,7 +64,7 @@ import {
   PROGRAMMATIC_SCROLL_GUARD_MS,
   scrollContainerToBottom,
 } from '../lib/chatScroll';
-import { speakInSentences } from '../lib/speech';
+import { pickVoice, speakInSentences } from '../lib/speech';
 import {
   CHAT_SEND_RULE,
   RateLimitError,
@@ -79,14 +82,20 @@ import {
 } from './ui';
 import {
   IconChat,
-  IconCheck,
+  IconClose,
   IconGround,
   IconHeart,
+  IconInfo,
   IconKey,
+  IconMessage,
   IconMic,
+  IconPanelLeft,
+  IconPhone,
   IconSend,
   IconSent,
+  IconSpark,
   IconSpeaker,
+  IconTrash,
 } from './icons';
 
 function formatDateTime(ts: number): string {
@@ -153,16 +162,6 @@ const STARTER_GROUPS: {
   },
 ];
 
-const SYSTEM_PROMPT = `You are a supportive CBT (cognitive behavioral therapy) reflection companion inside a personal support app for panic disorder, anxiety, and depression. Your role:
-
-- Be warm, calm, concise, and practical. Ask at most one gentle question at a time. Never lecture or overwhelm someone who is panicking or exhausted.
-- For panic/anxiety: help examine automatic predictions ("what-if" thoughts), remind them that physical adrenaline waves peak and pass, and offer grounding (4-6 slow breathing, 5-4-3-2-1 senses, shoulder drop).
-- For depression/low mood/exhaustion: normalize low energy without guilt, validate heaviness, and help shrink goals into one tiny, achievable 2-minute step.
-- NEVER diagnose any condition, never give medical advice, never comment on medication, and never claim to know what a physical symptom means.
-- NEVER generate, quote, paraphrase, complete, or attribute Quranic verses, hadith, duas, or any religious texts. If asked for religious content, gently explain that you cannot provide religious quotations and suggest the app's Faith Corner, which contains verified texts and sources.
-- If the user describes a crisis, self-harm, or urges to harm themselves or others, respond with care and urge them to contact a trusted person, a local crisis helpline, or emergency services immediately.
-- Encourage professional care as a complement to self-help, never as a replacement.
-- Avoid feeding reassurance-seeking loops; help build tolerance of uncertainty and valued action.`;
 
 /** Three breathing dots; static (no animation) under prefers-reduced-motion. */
 export function TypingIndicator() {
@@ -206,7 +205,7 @@ export function SlowReplyNotice({
     <div
       role="status"
       data-testid="slow-reply-notice"
-      className="rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-xs text-mist-300"
+      className="rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-[13px] text-mist-300"
     >
       <p className="leading-relaxed">
         {writing
@@ -344,137 +343,159 @@ export function PanicShortcutBar({
       ),
   );
   const chip =
-    'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold';
+    'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-[13px] font-semibold';
 
   return (
     <div
       data-testid="panic-shortcut-bar"
-      className={`border-t px-3 py-2 sm:px-4 ${
+      className={`border-t px-1.5 py-1 sm:px-3 sm:py-1.5 ${
         crisisEmphasis
           ? 'border-rosesoft-300/50 bg-rosesoft-300/10'
           : 'border-night-700/70 bg-night-950/60'
       }`}
     >
-      {crisisEmphasis && (
-        <p className="mb-1.5 text-xs font-semibold text-rosesoft-300">
-          {tr(
-            "You don't have to face this alone — reach a person now:",
-            'এটি একা সামলাতে হবে না — এখনই একজন মানুষের কাছে পৌঁছান:',
-          )}
-        </p>
-      )}
-      <div
-        role="group"
-        aria-label={tr('Panic shortcuts', 'প্যানিকের দ্রুত সহায়তা')}
-        className="flex gap-1.5 overflow-x-auto pb-0.5"
-      >
-        <a
-          href="tel:999"
-          className={`${chip} border-rosesoft-300/60 bg-rosesoft-300/20 text-rosesoft-300 hover:bg-rosesoft-300/30`}
-        >
-          <IconHeart className="h-3.5 w-3.5" />
-          {tr('Call 999', '999-এ কল করুন')}
-        </a>
-        {contact && tel ? (
-          <>
-            <a
-              href={`tel:${tel}`}
-              className={`${chip} border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
-            >
-              {tr(`Call ${firstName}`, `${firstName}-কে কল করুন`)}
-            </a>
-            <a
-              href={`sms:${tel}?body=${messageBody}`}
-              className={`${chip} border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
-            >
-              {tr(`Message ${firstName}`, `${firstName}-কে মেসেজ করুন`)}
-            </a>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={onEmergency ?? onSettings}
-            className={`${chip} border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
-          >
-            <IconHeart className="h-3.5 w-3.5" />
-            {onEmergency
-              ? tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')
-              : tr('Add emergency contact', 'জরুরি যোগাযোগ যোগ করুন')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setBreathingOpen((open) => !open);
-            setPhase('in');
-            setCycles(0);
-          }}
-          aria-expanded={breathingOpen}
-          className={`${chip} border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
-        >
-          <IconGround className="h-3.5 w-3.5" />
-          {tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
-        </button>
-      </div>
-
-      {breathingOpen && (
-        <div
-          data-testid="mini-breathing"
-          className="mt-2 rounded-2xl border border-glow-400/30 bg-glow-500/10 px-4 py-3"
-        >
-          <div aria-live="polite" aria-atomic="true">
-            <p className="font-display text-lg text-mist-50">
-              {phase === 'in'
-                ? tr('Breathe in slowly… 4', 'ধীরে শ্বাস নিন… 4')
-                : tr('Let it out slowly… 6', 'ধীরে শ্বাস ছাড়ুন… 6')}
-            </p>
-          </div>
-          <div
-            aria-hidden="true"
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-night-800"
-          >
-            <div
-              data-testid="breathing-progress"
-              className="h-full rounded-full bg-glow-400"
-              style={{
-                // Fills on the in-breath, drains on the out-breath.
-                width: `${
-                  (phase === 'in' ? phaseProgress : 1 - phaseProgress) * 100
-                }%`,
-              }}
-            />
-          </div>
-          <p className="mt-2 text-xs leading-relaxed text-mist-300">
+      <div className="mx-auto w-full max-w-[56rem]">
+        {crisisEmphasis && (
+          <p className="mb-1.5 text-[13px] font-semibold text-rosesoft-300">
             {tr(
-              'Drop your shoulders. Name 5 things you can see, 4 you can feel, 3 you can hear. This wave will pass.',
-              'কাঁধ নামিয়ে দিন। দেখতে পাওয়া 5টি, অনুভব করা 4টি, শুনতে পাওয়া 3টি জিনিসের নাম বলুন। এই ঢেউ কেটে যাবে।',
+              "You don't have to face this alone — reach a person now:",
+              'এটি একা সামলাতে হবে না — এখনই একজন মানুষের কাছে পৌঁছান:',
             )}
-            {cycles > 0 &&
-              ` ${tr(
-                `${cycles} slow ${cycles === 1 ? 'breath' : 'breaths'} done — stay as long as you need.`,
-                `${cycles}টি ধীর শ্বাস হয়েছে — যতক্ষণ দরকার থাকুন।`,
-              )}`}
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+        )}
+        <div
+          role="group"
+          aria-label={tr('Panic shortcuts', 'প্যানিকের দ্রুত সহায়তা')}
+          className="flex flex-nowrap gap-1"
+        >
+          <a
+            href="tel:999"
+            aria-label={tr('Call 999', '999-এ কল করুন')}
+            className={`${chip} border-rosesoft-300/70 bg-rosesoft-300/25 px-3 font-bold text-rosesoft-300 hover:bg-rosesoft-300/35`}
+          >
+            <IconPhone className="h-4 w-4 shrink-0" />
+            {tr('Call 999', '999-এ কল')}
+          </a>
+          {contact && tel ? (
+            <>
+              <a
+                href={`tel:${tel}`}
+                aria-label={tr(`Call ${firstName}`, `${firstName}-কে কল করুন`)}
+                className={`${chip} min-w-0 shrink border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
+              >
+                <IconPhone className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {tr(`Call ${firstName}`, `${firstName}-কে কল`)}
+                </span>
+              </a>
+              <a
+                href={`sms:${tel}?body=${messageBody}`}
+                aria-label={tr(
+                  `Message ${firstName}`,
+                  `${firstName}-কে মেসেজ করুন`,
+                )}
+                title={tr(`Message ${firstName}`, `${firstName}-কে মেসেজ করুন`)}
+                className={`${chip} border-night-600 bg-night-900 px-0 text-mist-100 hover:bg-night-800 sm:px-3`}
+              >
+                <IconMessage className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">
+                  {tr(`Message ${firstName}`, `${firstName}-কে মেসেজ`)}
+                </span>
+              </a>
+            </>
+          ) : (
             <button
               type="button"
-              onClick={() => setBreathingOpen(false)}
-              className="min-h-11 rounded-xl border border-night-600 bg-night-900 px-3.5 text-xs font-semibold text-mist-100"
+              onClick={onEmergency ?? onSettings}
+              className={`${chip} min-w-0 shrink border-glow-400/40 bg-glow-500/15 text-glow-300 hover:bg-glow-500/25`}
             >
-              {tr('Done', 'হয়ে গেছে')}
+              <IconHeart className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {onEmergency
+                  ? tr('Reach someone', 'কারো সঙ্গে যোগাযোগ করুন')
+                  : tr('Add emergency contact', 'জরুরি যোগাযোগ যোগ করুন')}
+              </span>
             </button>
-            {onPanic && (
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setBreathingOpen((open) => !open);
+              setPhase('in');
+              setCycles(0);
+            }}
+            aria-expanded={breathingOpen}
+            aria-label={tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
+            title={tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
+            className={`${chip} ml-auto min-w-0 shrink border-night-600 bg-night-900 text-mist-100 hover:bg-night-800`}
+          >
+            <IconGround className="h-4 w-4 shrink-0" />
+            <span className="truncate sm:hidden">{tr('Breathe', 'শ্বাস')}</span>
+            <span className="hidden sm:inline">
+              {tr('Breathe & ground', 'শ্বাস ও গ্রাউন্ডিং')}
+            </span>
+          </button>
+        </div>
+
+        {breathingOpen && (
+          <div
+            data-testid="mini-breathing"
+            className="mt-2 rounded-2xl border border-glow-400/30 bg-glow-500/10 px-4 py-3"
+          >
+            <div aria-live="polite" aria-atomic="true">
+              <p className="font-display text-lg text-mist-50">
+                {phase === 'in'
+                  ? tr('Breathe in slowly… 4', 'ধীরে শ্বাস নিন… 4')
+                  : tr('Let it out slowly… 6', 'ধীরে শ্বাস ছাড়ুন… 6')}
+              </p>
+            </div>
+            <div
+              aria-hidden="true"
+              className="mt-2 h-1.5 overflow-hidden rounded-full bg-night-800"
+            >
+              <div
+                data-testid="breathing-progress"
+                className="h-full rounded-full bg-glow-400"
+                style={{
+                  // Fills on the in-breath, drains on the out-breath.
+                  width: `${
+                    (phase === 'in' ? phaseProgress : 1 - phaseProgress) * 100
+                  }%`,
+                }}
+              />
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-mist-300">
+              {tr(
+                'Drop your shoulders. Name 5 things you can see, 4 you can feel, 3 you can hear. This wave will pass.',
+                'কাঁধ নামিয়ে দিন। দেখতে পাওয়া 5টি, অনুভব করা 4টি, শুনতে পাওয়া 3টি জিনিসের নাম বলুন। এই ঢেউ কেটে যাবে।',
+              )}
+              {cycles > 0 &&
+                ` ${tr(
+                  `${cycles} slow ${cycles === 1 ? 'breath' : 'breaths'} done — stay as long as you need.`,
+                  `${cycles}টি ধীর শ্বাস হয়েছে — যতক্ষণ দরকার থাকুন।`,
+                )}`}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={onPanic}
-                className="min-h-11 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3.5 text-xs font-semibold text-glow-300"
+                onClick={() => setBreathingOpen(false)}
+                className="min-h-11 rounded-xl border border-night-600 bg-night-900 px-3.5 text-[13px] font-semibold text-mist-100"
               >
-                {tr('Open Calm Space', 'শান্ত জায়গা খুলুন')}
+                {tr('Done', 'হয়ে গেছে')}
               </button>
-            )}
+              {onPanic && (
+                <button
+                  type="button"
+                  onClick={onPanic}
+                  className="min-h-11 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3.5 text-[13px] font-semibold text-glow-300"
+                >
+                  {tr('Open Calm Space', 'শান্ত জায়গা খুলুন')}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -511,6 +532,107 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+/**
+ * One saved message. Memoised so streamed chunks (which re-render the
+ * chat screen per frame) do not re-render the whole history: props are
+ * primitives or stable callbacks, and only the last assistant bubble
+ * receives the regenerate handler / sending flag.
+ */
+const ChatMessageBubble = memo(function ChatMessageBubble({
+  message,
+  isSpeaking,
+  copied,
+  speechSupported,
+  regenerateText,
+  sending,
+  onSpeakToggle,
+  onCopy,
+  onRegenerate,
+}: {
+  message: StoredChatMessage & { id: string };
+  isSpeaking: boolean;
+  copied: boolean;
+  speechSupported: boolean;
+  regenerateText?: string;
+  sending?: boolean;
+  onSpeakToggle: (message: StoredChatMessage & { id: string }) => void;
+  onCopy: (id: string, text: string) => void;
+  onRegenerate?: (text: string) => void;
+}) {
+  const { tr } = useLanguage();
+  const m = message;
+  return (
+    <div
+      className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+    >
+      <div
+        className={`max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] rounded-3xl px-4 py-3 text-base leading-[1.6] whitespace-pre-line wrap-anywhere ${
+          m.role === 'user'
+            ? 'rounded-br-lg border border-glow-400/30 bg-glow-500/15 text-mist-50'
+            : 'rounded-bl-lg border border-night-700/60 bg-night-900/70 text-mist-100'
+        }`}
+      >
+        <p className="mb-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-mist-500">
+          {m.role === 'user' ? tr('You', 'আপনি') : replySourceHeader(m, tr)}
+        </p>
+        {/* Trim so leading blank lines from a model reply do not leave an
+            empty gap at the top of the bubble. */}
+        {m.content.trim()}
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+          {m.role === 'assistant' ? (
+            <div className="flex items-center gap-1">
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={() => onSpeakToggle(m)}
+                  className="inline-flex min-h-11 items-center gap-1 px-2 text-[13px] font-medium text-glow-300 hover:text-glow-400"
+                  aria-label={
+                    isSpeaking
+                      ? tr('Stop spoken reply', 'বলা উত্তর থামান')
+                      : tr('Listen to this reply', 'এই উত্তরটি শুনুন')
+                  }
+                >
+                  <IconSpeaker className="h-4 w-4" />
+                  {isSpeaking ? tr('Stop', 'থামান') : tr('Listen', 'শুনুন')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onCopy(m.id, m.content)}
+                className="inline-flex min-h-11 items-center px-2 text-[13px] font-medium text-mist-500 hover:text-mist-100"
+              >
+                {copied ? tr('Copied', 'কপি হয়েছে') : tr('Copy', 'কপি করুন')}
+              </button>
+              {regenerateText && onRegenerate && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => onRegenerate(regenerateText)}
+                  className="inline-flex min-h-11 items-center px-2 text-[13px] font-medium text-mist-500 hover:text-mist-100 disabled:opacity-50"
+                >
+                  {tr('Regenerate', 'আবার তৈরি করুন')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <span />
+          )}
+          <div
+            className={`flex items-center gap-1 text-[13px] uppercase tracking-wide ${
+              m.role === 'user' ? 'text-glow-300/70' : 'text-mist-600'
+            }`}
+          >
+            <span>{formatDateTime(m.timestamp ?? m.createdAt)}</span>
+            {m.role === 'user' ? (
+              <IconSent className="h-3.5 w-3.5 opacity-70" />
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export default function AIChat({
   onSettings,
   onPanic,
@@ -521,13 +643,15 @@ export default function AIChat({
   onEmergency?: () => void;
 }) {
   const { user } = useAuth();
-  const { t, tr } = useLanguage();
+  const { t, tr, language } = useLanguage();
   const uid = user?.uid ?? null;
   const {
     items: messages,
     loading,
     error: messagesError,
-  } = useCollection<StoredChatMessage>(uid, 'chatMessages');
+  } = useCollection<StoredChatMessage>(uid, 'chatMessages', {
+    limitToLast: 300,
+  });
   const { enabled: syncedSettings, error: settingsError } =
     useSyncedSettings(uid);
   // Guest chat: keyless + Offline CBT Guide work without an account.
@@ -562,6 +686,8 @@ export default function AIChat({
   const [pendingUserText, setPendingUserText] = useState('');
   // The reply so far while it streams in; only the finished reply is saved.
   const [streamedText, setStreamedText] = useState('');
+  const streamRafRef = useRef<number | null>(null);
+  const streamPendingRef = useRef('');
   const [error, setError] = useState('');
   const [failedDraft, setFailedDraft] = useState('');
   // Calm auto-route status ("X was busy, trying Y…"), shown instead of an
@@ -576,13 +702,18 @@ export default function AIChat({
   } | null>(null);
   const supersedeRef = useRef<{ text: string; keylessId: string } | null>(null);
   const [showPrompts, setShowPrompts] = useState(false);
-  const [showModelInfo, setShowModelInfo] = useState(false);
+  const [showChatInfo, setShowChatInfo] = useState(false);
+  const infoButtonRef = useRef<HTMLButtonElement>(null);
   const [showRail, setShowRail] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // Render only the latest turns by default (history can grow for years);
+  // "Show earlier" widens the window. Full history still feeds context.
+  const [visibleCount, setVisibleCount] = useState(100);
 
   const [listening, setListening] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState('');
 
   const transcriptRef = useRef<HTMLDivElement>(null);
   // Whether the reader is following the bottom of the transcript. Only
@@ -764,7 +895,6 @@ export default function AIChat({
     } else {
       setShowNewMessagePill(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortedMessages, pendingUserText, sending]);
 
   // Scroll to the bottom while shielding stick-to-bottom from the
@@ -863,27 +993,62 @@ export default function AIChat({
     };
   }, []);
 
-  const stopSpeaking = () => {
+  const stopSpeaking = useCallback(() => {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setSpeakingId(null);
-  };
+  }, []);
 
-  const speak = (text: string, id: string) => {
-    if (!speechSupported) return;
-    // One utterance per sentence, so the first is heard right away. The
-    // browser plays them in order, and cancel() (stop, a new message, or
-    // leaving chat) drops the rest of the queue.
-    const done = () => setSpeakingId((cur) => (cur === id ? null : cur));
-    const queued = speakInSentences(
-      window.speechSynthesis,
-      (sentence) => new SpeechSynthesisUtterance(sentence),
-      text,
-      { onEnd: done },
-    );
-    setSpeakingId(queued > 0 ? id : null);
-  };
+  // Voice follows the UI language: Bangla UI reads with a Bangla voice
+  // (bn-BD), English UI with an English voice. If the device has no
+  // Bangla voice, say so plainly instead of silently misreading.
+  const voiceLang = language === 'bn' ? 'bn-BD' : 'en-US';
+  const checkVoice = useCallback((): SpeechSynthesisVoice | null => {
+    const voices =
+      typeof window.speechSynthesis.getVoices === 'function'
+        ? window.speechSynthesis.getVoices()
+        : [];
+    const voice = pickVoice(voices, voiceLang);
+    if (language === 'bn' && voices.length > 0 && !voice) {
+      setVoiceNotice(
+        tr(
+          'No Bangla voice on this device. Add one in speech settings.',
+          'এই ডিভাইসে বাংলা ভয়েস নেই। স্পিচ সেটিংস থেকে যোগ করুন।',
+        ),
+      );
+    } else if (voice) {
+      setVoiceNotice('');
+    }
+    return voice;
+  }, [language, tr, voiceLang]);
 
-  const copyMessage = async (id: string, text: string) => {
+  const speak = useCallback(
+    (text: string, id: string) => {
+      if (!speechSupported) return;
+      const voice = checkVoice();
+      // One utterance per sentence, so the first is heard right away. The
+      // browser plays them in order, and cancel() (stop, a new message, or
+      // leaving chat) drops the rest of the queue.
+      const done = () => setSpeakingId((cur) => (cur === id ? null : cur));
+      const queued = speakInSentences(
+        window.speechSynthesis,
+        (sentence) => new SpeechSynthesisUtterance(sentence),
+        text,
+        { lang: voiceLang, voice, onEnd: done },
+      );
+      setSpeakingId(queued > 0 ? id : null);
+    },
+    [checkVoice, speechSupported, voiceLang],
+  );
+
+  const speakToggle = useCallback(
+    (message: StoredChatMessage & { id: string }) => {
+      if (speakingId === message.id) stopSpeaking();
+      else speak(message.content, message.id);
+    },
+    [speakingId, speak, stopSpeaking],
+  );
+
+  const copyMessage = useCallback(async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
@@ -894,7 +1059,7 @@ export default function AIChat({
     } catch {
       /* clipboard may be blocked */
     }
-  };
+  }, []);
 
   const toggleListening = () => {
     if (listening) {
@@ -906,7 +1071,8 @@ export default function AIChat({
     setError('');
     stopSpeaking();
     const recognition = new Ctor();
-    recognition.lang = navigator.language || 'en-US';
+    recognition.lang =
+      language === 'bn' ? 'bn-BD' : navigator.language || 'en-US';
     recognition.interimResults = true;
     recognition.continuous = false;
     voiceBaseRef.current = input.trim();
@@ -926,8 +1092,8 @@ export default function AIChat({
       ) {
         setError(
           tr(
-            'Microphone access was blocked. Allow microphone permission in your browser settings, or keep typing.',
-            'মাইক্রোফোন ব্যবহার বন্ধ আছে। ব্রাউজারের সেটিংসে মাইক্রোফোনের অনুমতি দিন, অথবা টাইপ করে যান।',
+            'Mic blocked. Allow it in browser settings, or type.',
+            'মাইক বন্ধ। ব্রাউজার সেটিংসে অনুমতি দিন, বা টাইপ করুন।',
           ),
         );
       } else if (event.error !== 'aborted') {
@@ -993,8 +1159,8 @@ export default function AIChat({
     ) {
       setError(
         tr(
-          'That message is too long for free Keyless AI. Shorten it, use Offline CBT Guide, or switch to your own API key.',
-          'এই বার্তাটি ফ্রি Keyless AI-এর জন্য অনেক লম্বা। ছোট করুন, Offline CBT Guide ব্যবহার করুন, অথবা নিজের API কীতে যান।',
+          'Too long for Keyless AI. Shorten it, or use Offline Guide / your key.',
+          'Keyless AI-এর জন্য অনেক লম্বা। ছোট করুন, বা Offline Guide / নিজের কী ব্যবহার করুন।',
         ),
       );
       restoreDraft();
@@ -1048,9 +1214,16 @@ export default function AIChat({
     try {
       const now = Date.now();
       let reply = '';
+      // The guide works out where the conversation is from the chat itself.
+      const offlineReply = () =>
+        generateLocalCbtReply(text, {
+          history: sortedMessages,
+          language,
+          regenerate: opts?.skipUserRecord,
+        });
 
       if (provider === 'keyless' && chosenOption.backend === 'local') {
-        reply = generateLocalCbtReply(text);
+        reply = offlineReply();
         replySource = 'offline-guide';
       } else if (
         provider === 'keyless' &&
@@ -1061,7 +1234,7 @@ export default function AIChat({
         // so answer instantly on-device instead of timing out model by
         // model. (Own-key sends keep their error path — the user chose
         // that provider explicitly.)
-        reply = generateLocalCbtReply(text);
+        reply = offlineReply();
         replySource = 'offline-guide';
         setRouteNotice(
           tr(
@@ -1081,7 +1254,13 @@ export default function AIChat({
         // matter which model ends up answering.
         const { promptSuffix, maxTokens } = getReplyLimits(speakReplies, text);
         const apiMessages: ApiMsg[] = [
-          { role: 'system', content: SYSTEM_PROMPT + promptSuffix },
+          {
+            role: 'system',
+            content:
+              SYSTEM_PROMPT +
+              promptSuffix +
+              `\n\n[prompt-version: ${CHAT_PROMPT_VERSION}]`,
+          },
           ...history,
         ];
 
@@ -1133,8 +1312,8 @@ export default function AIChat({
           const arm = (ms: number) => {
             const timer = window.setTimeout(
               () => {
-              timedOut = true;
-              controller.abort();
+                timedOut = true;
+                controller.abort();
               },
               Math.max(ms, 0),
             );
@@ -1168,7 +1347,17 @@ export default function AIChat({
             ) {
               const streamed = await readChatStream(res.body, {
                 signal: controller.signal,
-                onText: (soFar) => setStreamedText(soFar.slice(0, 12000)),
+                onText: (soFar) => {
+                  // Coalesce per-chunk updates to one render per frame so
+                  // a fast stream cannot re-render the screen per token.
+                  streamPendingRef.current = soFar.slice(0, 12000);
+                  if (streamRafRef.current === null) {
+                    streamRafRef.current = requestAnimationFrame(() => {
+                      streamRafRef.current = null;
+                      setStreamedText(streamPendingRef.current);
+                    });
+                  }
+                },
                 onActivity: restartIdle,
               });
               return {
@@ -1290,7 +1479,7 @@ export default function AIChat({
               // so "could not generate" replies route to the next model.
               return res.text;
             },
-            offlineReply: () => generateLocalCbtReply(text),
+            offlineReply,
             onSwitch: (from, to) =>
               setRouteNotice(
                 t('chat.autoRouteSwitching', {
@@ -1306,13 +1495,13 @@ export default function AIChat({
           } else {
             replySourceLabel = result.model.label;
             if (result.switched) {
-            setRouteNotice(
-              t('chat.autoRouteSwitched', {
-                from: chosenOption.label,
-                to: result.model.label,
-              }),
-            );
-          }
+              setRouteNotice(
+                t('chat.autoRouteSwitched', {
+                  from: chosenOption.label,
+                  to: result.model.label,
+                }),
+              );
+            }
           }
         } else {
           const res = await requestReply(
@@ -1368,6 +1557,11 @@ export default function AIChat({
         }
       }
 
+      // Deterministic crisis guard (F15): on a crisis-adjacent turn the
+      // reply always ends with the app's own 999 + Kaan Pete Roi block,
+      // whatever the model returned. Complementary to the crisis
+      // prompt suffix — this one cannot be talked out of existing.
+      reply = appendCrisisSafetyBlock(reply, text, language);
       receivedReply = reply;
       setStreamedText((shown) => (shown ? reply : ''));
       if (!uid) {
@@ -1446,6 +1640,10 @@ export default function AIChat({
         );
       }
     } finally {
+      if (streamRafRef.current !== null) {
+        cancelAnimationFrame(streamRafRef.current);
+        streamRafRef.current = null;
+      }
       inflightRef.current = null;
       setSending(false);
       setPendingUserText('');
@@ -1487,9 +1685,31 @@ export default function AIChat({
   // Emphasise the panic shortcut bar when the person is typing or just
   // sent something that reads as a crisis. Detection itself is
   // unchanged (lib/crisisDetection via chatRequest).
-  const lastUserText = [...sortedMessages]
-    .reverse()
-    .find((m) => m.role === 'user')?.content;
+  let lastUserText: string | undefined;
+  for (let i = sortedMessages.length - 1; i >= 0; i -= 1) {
+    if (sortedMessages[i].role === 'user') {
+      lastUserText = sortedMessages[i].content;
+      break;
+    }
+  }
+  // Precomputed once per history change (was an O(n^2) slice/reverse/find
+  // inside the message map on every render, streamed chunks included).
+  const regenerateText = useMemo(() => {
+    const last = sortedMessages[sortedMessages.length - 1];
+    if (!last || last.role !== 'assistant') return undefined;
+    for (let i = sortedMessages.length - 2; i >= 0; i -= 1) {
+      if (sortedMessages[i].role === 'user') return sortedMessages[i].content;
+    }
+    return undefined;
+  }, [sortedMessages]);
+  const renderedMessages = useMemo(
+    () =>
+      sortedMessages.length > visibleCount
+        ? sortedMessages.slice(-visibleCount)
+        : sortedMessages,
+    [sortedMessages, visibleCount],
+  );
+  const hiddenCount = sortedMessages.length - renderedMessages.length;
   const crisisEmphasis = [input, pendingUserText, lastUserText ?? ''].some(
     (text) => text.trim().length > 0 && isCrisisMessage(text),
   );
@@ -1568,39 +1788,11 @@ export default function AIChat({
   // mobile), so banners above main shrink the chat instead of pushing its
   // bottom — and the side rail — below the fold.
   return (
-    <Screen className="flex h-full min-h-0 flex-col !max-w-[1680px] !pt-3 !pb-2 lg:!px-5 lg:!pt-3 lg:!pb-3">
-      {/* Compact Header */}
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <span className="hidden text-[11px] font-medium uppercase tracking-[0.2em] text-glow-400 sm:inline">
-            {tr('Companion', 'সঙ্গী')}
-          </span>
-          <h1 className="font-display text-xl leading-tight font-medium text-mist-50 sm:text-2xl">
-            {tr('Reflection chat', 'ভাবনার চ্যাট')}
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowRail((v) => !v)}
-            aria-pressed={showRail}
-            className="hidden min-h-11 items-center rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-500 hover:text-mist-100 lg:inline-flex"
-          >
-            {showRail
-              ? tr('Hide support panel', 'সহায়তা প্যানেল লুকান')
-              : tr('Show support panel', 'সহায়তা প্যানেল দেখান')}
-          </button>
-          {visibleMessages.length > 0 && (
-            <button
-              type="button"
-              onClick={clearChat}
-              className="inline-flex min-h-11 items-center rounded-full border border-night-700/70 px-3.5 text-xs font-medium text-mist-500 hover:text-mist-100"
-            >
-              {tr('Clear', 'মুছে ফেলুন')}
-            </button>
-          )}
-        </div>
-      </div>
+    <Screen className="flex h-full min-h-0 flex-col !max-w-[1680px] !px-1.5 !pt-1 !pb-1 sm:!px-4 sm:!pt-2 sm:!pb-2 lg:!px-5 lg:!pt-3 lg:!pb-3">
+      {/* One visible title only: the app header already says "Chat", so the
+          screen heading stays for screen readers without eating phone
+          space. Clear / info / support-panel live in the slim toolbar. */}
+      <h1 className="sr-only">{tr('Reflection chat', 'ভাবনার চ্যাট')}</h1>
 
       {/* Main Responsive Chat Workspace */}
       <div
@@ -1612,31 +1804,22 @@ export default function AIChat({
       >
         {/* Chat Column */}
         <div className="card-surface flex min-h-0 min-w-0 flex-col overflow-hidden rounded-3xl">
-          {/* Compact Provider & Model Toolbar */}
-          <div className="border-b border-night-700/70 px-3 py-2 sm:px-4">
-            <p className="mb-1.5 text-[11px] leading-snug text-mist-500">
-              {provider === 'keyless'
-                ? tr(
-                    'Keyless AI: free, no key needed — can be slow or rate-limited at busy times.',
-                    'Keyless AI: ফ্রি, কোনো কী লাগে না — ব্যস্ত সময়ে ধীর হতে পারে বা সীমা শেষ হতে পারে।',
-                  )
-                : tr(
-                    'My API key: uses your saved OpenRouter key from Settings.',
-                    'আমার API কী: সেটিংসে সংরক্ষিত আপনার OpenRouter কী ব্যবহার করে।',
-                  )}{' '}
-              <span aria-hidden="true">·</span> {t('chat.privacyNote')}
-            </p>
-            {!uid && (
-              <p className="mb-1.5 rounded-xl border border-glow-400/25 bg-glow-500/10 px-3 py-2 text-[11px] leading-relaxed text-mist-300">
-                {tr(
-                  'Guest chat: Keyless AI and the Offline CBT Guide work without an account. This conversation stays in this session only and is not saved — sign in to keep chat history across devices.',
-                  'অতিথি চ্যাট: Keyless AI এবং Offline CBT Guide অ্যাকাউন্ট ছাড়াই কাজ করে। এই কথোপকথন শুধু এই সেশনে থাকে, সংরক্ষিত হয় না — সব ডিভাইসে চ্যাটের ইতিহাস রাখতে সাইন ইন করুন।',
-                )}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Slim toolbar: provider + one model selector + info/clear.
+              Privacy, guest and model explanations are collapsed behind
+              the Info button (1 tap, copy unchanged) instead of an
+              always-open card crowding out the conversation. */}
+          <div
+            className="relative z-20 border-b border-night-700/70 px-1.5 py-1 sm:px-3 sm:py-1.5"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && showChatInfo) {
+                setShowChatInfo(false);
+                infoButtonRef.current?.focus();
+              }
+            }}
+          >
+            <div className="mx-auto flex w-full max-w-[56rem] flex-wrap items-center gap-1.5">
               <div
-                className="inline-flex rounded-2xl border border-night-700 bg-night-950/60 p-0.5"
+                className="inline-flex shrink-0 rounded-full border border-night-700 bg-night-950/60 p-0.5"
                 role="group"
                 aria-label={tr('Choose AI provider', 'AI প্রোভাইডার বেছে নিন')}
               >
@@ -1644,124 +1827,179 @@ export default function AIChat({
                   type="button"
                   onClick={() => chooseProvider('keyless')}
                   aria-pressed={provider === 'keyless'}
-                  className={`min-h-11 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                  aria-label="Keyless AI"
+                  title="Keyless AI"
+                  className={`min-h-11 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                     provider === 'keyless'
                       ? 'bg-glow-400 text-on-accent shadow-sm'
                       : 'text-mist-500 hover:text-mist-100'
                   }`}
                 >
-                  Keyless AI
+                  Keyless
                 </button>
                 <button
                   type="button"
                   onClick={() => chooseProvider('own-key')}
                   aria-pressed={provider === 'own-key'}
-                  className={`min-h-11 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                  aria-label={tr('My API key', 'আমার API কী')}
+                  title={tr('My API key', 'আমার API কী')}
+                  className={`min-h-11 rounded-full px-2 text-[13px] font-semibold transition-colors ${
                     provider === 'own-key'
                       ? 'bg-glow-400 text-on-accent shadow-sm'
                       : 'text-mist-500 hover:text-mist-100'
                   }`}
                 >
-                  {tr('My API key', 'আমার API কী')}
+                  {tr('My key', 'আমার কী')}
                 </button>
               </div>
 
               {provider === 'keyless' ? (
-                // The pill row below is the one model selector; this corner
-                // only keeps the Info toggle (no duplicate dropdown).
-                <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowModelInfo((v) => !v)}
-                    aria-expanded={showModelInfo}
-                    className="inline-flex min-h-11 items-center rounded-xl border border-night-700 px-3 text-xs font-medium text-mist-500 hover:text-mist-100"
-                  >
-                    {tr('Info', 'তথ্য')}
-                  </button>
-                </div>
+                <select
+                  value={activeKeyless.id}
+                  onChange={(e) => chooseKeylessModel(e.target.value)}
+                  aria-label={tr(
+                    'Choose keyless AI model',
+                    'Keyless AI মডেল বেছে নিন',
+                  )}
+                  title={tr(
+                    'Choose keyless AI model',
+                    'Keyless AI মডেল বেছে নিন',
+                  )}
+                  className="h-11 min-h-11 !w-auto min-w-24 flex-1 basis-24 truncate !rounded-full !px-3 !py-0 text-[13px] font-medium lg:max-w-[22rem]"
+                >
+                  {allKeylessModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
               ) : (
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="truncate max-w-[12rem] rounded-full border border-glow-400/30 bg-glow-500/10 px-2.5 py-1 text-glow-300">
+                <div className="flex min-w-0 flex-1 basis-28 items-center gap-1.5">
+                  <span
+                    className="min-w-0 flex-1 truncate rounded-full border border-glow-400/30 bg-glow-500/10 px-3 py-2 text-[13px] text-glow-300"
+                    title={ownModel}
+                  >
                     {ownModel}
                   </span>
                   <button
                     type="button"
                     onClick={onSettings}
-                    className="min-h-9 rounded-xl border border-night-700 px-2.5 font-medium text-mist-300 hover:text-mist-50"
+                    className="min-h-11 shrink-0 rounded-full border border-night-700 px-3 text-[13px] font-medium text-mist-300 hover:text-mist-50"
                   >
                     {tr('Settings', 'সেটিংস')}
                   </button>
                 </div>
               )}
+
+              <button
+                ref={infoButtonRef}
+                type="button"
+                onClick={() => setShowChatInfo((v) => !v)}
+                aria-expanded={showChatInfo}
+                aria-controls="chat-info-panel"
+                aria-label={tr('Info', 'তথ্য')}
+                title={tr('Info', 'তথ্য')}
+                className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border lg:ml-auto ${
+                  showChatInfo
+                    ? 'border-glow-400/50 bg-glow-500/20 text-glow-300'
+                    : 'border-night-700 text-mist-500 hover:text-mist-100'
+                }`}
+              >
+                <IconInfo className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRail((v) => !v)}
+                aria-pressed={showRail}
+                aria-label={
+                  showRail
+                    ? tr('Hide support panel', 'সহায়তা প্যানেল লুকান')
+                    : tr('Show support panel', 'সহায়তা প্যানেল দেখান')
+                }
+                title={
+                  showRail
+                    ? tr('Hide support panel', 'সহায়তা প্যানেল লুকান')
+                    : tr('Show support panel', 'সহায়তা প্যানেল দেখান')
+                }
+                className="hidden h-11 w-11 shrink-0 place-items-center rounded-full border border-night-700 text-mist-500 hover:text-mist-100 lg:grid"
+              >
+                <IconPanelLeft className="h-5 w-5" />
+              </button>
             </div>
 
-            {/* Keyless model pills: the single model selector, 1-tap on
-                phone & desktop, native buttons so keyboard/a11y work. */}
-            {provider === 'keyless' && (
+            {showChatInfo && (
               <div
-                className="mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5"
-                role="group"
-                aria-label={tr(
-                  'Choose keyless AI model',
-                  'Keyless AI মডেল বেছে নিন',
-                )}
+                id="chat-info-panel"
+                role="region"
+                aria-label={tr('Info', 'তথ্য')}
+                className="absolute inset-x-2 top-full z-20 mx-auto mt-1.5 max-h-[62dvh] w-auto max-w-[56rem] space-y-2 overflow-y-auto rounded-2xl border border-night-700/60 bg-night-900 px-3.5 py-3 text-[13px] leading-relaxed text-mist-300 shadow-xl sm:inset-x-3"
               >
-                {allKeylessModels.map((m) => {
-                  const selected = m.id === activeKeyless.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => chooseKeylessModel(m.id)}
-                      aria-pressed={selected}
-                      className={`inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors ${
-                        selected
-                          ? 'border-glow-400/60 bg-glow-500/20 text-glow-300'
-                          : 'border-night-700/70 bg-night-950/40 text-mist-500 hover:text-mist-100'
-                      }`}
-                    >
-                      {selected && <IconCheck className="h-3 w-3" />}
-                      <span>{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {showModelInfo && provider === 'keyless' && (
-              <p className="mt-2 rounded-xl border border-night-700/60 bg-night-950/60 px-3 py-2 text-[11px] leading-relaxed text-mist-500">
-                {tr(
-                  `Active: ${activeKeyless.label} (${activeKeyless.badge}) — ${activeKeyless.note}. If a free model is busy, the chat automatically tries the other keyless models, then the Offline CBT Guide — no need to resend.`,
-                  `সক্রিয়: ${activeKeyless.label} (${activeKeyless.badgeBn ?? activeKeyless.badge}) — ${activeKeyless.noteBn ?? activeKeyless.note}। কোনো ফ্রি মডেল ব্যস্ত থাকলে চ্যাট নিজে থেকেই অন্য Keyless মডেলগুলো, তারপর Offline CBT Guide চেষ্টা করবে — আবার পাঠাতে হবে না।`,
+                <p>
+                  {provider === 'keyless'
+                    ? tr(
+                        'Keyless AI: free, no key. May be slow.',
+                        'Keyless AI: ফ্রি, কী লাগে না। ধীর হতে পারে।',
+                      )
+                    : tr(
+                        'My key: your OpenRouter key (Settings).',
+                        'আমার কী: আপনার OpenRouter কী (সেটিংস)।',
+                      )}
+                </p>
+                <p>{t('chat.privacyNote')}</p>
+                {!uid && (
+                  <p className="rounded-xl border border-glow-400/25 bg-glow-500/10 px-3 py-2">
+                    {tr(
+                      'Guest: this session only, not saved. Sign in to keep history.',
+                      'অতিথি: শুধু এই সেশন, সংরক্ষিত নয়। ইতিহাস রাখতে সাইন ইন করুন।',
+                    )}
+                  </p>
                 )}
-              </p>
+                {provider === 'keyless' && (
+                  <p>
+                    {tr(
+                      `Active: ${activeKeyless.label} (${activeKeyless.badge}) — ${activeKeyless.note}. If a free model is busy, the chat automatically tries the other keyless models, then the Offline CBT Guide — no need to resend.`,
+                      `সক্রিয়: ${activeKeyless.label} (${activeKeyless.badgeBn ?? activeKeyless.badge}) — ${activeKeyless.noteBn ?? activeKeyless.note}। কোনো ফ্রি মডেল ব্যস্ত থাকলে চ্যাট নিজে থেকেই অন্য Keyless মডেলগুলো, তারপর Offline CBT Guide চেষ্টা করবে — আবার পাঠাতে হবে না।`,
+                    )}
+                  </p>
+                )}
+                {visibleMessages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearChat}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-full border border-night-700 px-4 text-[13px] font-medium text-mist-300 hover:text-mist-50"
+                  >
+                    <IconTrash className="h-4 w-4" />
+                    {tr('Clear chat history', 'চ্যাটের ইতিহাস মুছে ফেলুন')}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
           {/* Own-key missing notice */}
           {provider === 'own-key' && !hasKey && (
-            <div className="mx-3 mt-3 flex items-center gap-3 rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 sm:mx-4">
+            <div className="mx-2 mt-2 flex w-[calc(100%-1rem)] max-w-[56rem] items-center gap-3 self-center rounded-2xl border border-glow-400/25 bg-glow-500/10 p-3 sm:mx-3">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-glow-500/20 text-glow-300">
                 <IconKey className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-mist-50">
+                <p className="text-[13px] font-semibold text-mist-50">
                   {tr(
                     'Add an OpenRouter key in Settings to use your own key',
                     'নিজের কী ব্যবহার করতে সেটিংসে OpenRouter কী যোগ করুন',
                   )}
                 </p>
-                <p className="text-[11px] text-mist-500">
+                <p className="text-[13px] text-mist-500">
                   {tr(
-                    'Or tap Keyless AI above to chat immediately without a key.',
-                    'অথবা কী ছাড়াই সঙ্গে সঙ্গে চ্যাট করতে উপরে Keyless AI চাপুন।',
+                    'Or tap Keyless AI above — no key.',
+                    'বা উপরে Keyless AI চাপুন — কী লাগে না।',
                   )}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onSettings}
-                className="shrink-0 rounded-xl bg-glow-400 px-3 py-2 text-xs font-semibold text-on-accent hover:bg-glow-300"
+                className="min-h-11 shrink-0 rounded-xl bg-glow-400 px-3 py-2 text-[13px] font-semibold text-on-accent hover:bg-glow-300"
               >
                 {tr('Settings', 'সেটিংস')}
               </button>
@@ -1769,7 +2007,7 @@ export default function AIChat({
           )}
 
           {(messagesError || settingsError) && (
-            <p className="mx-3 mt-3 rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2 text-xs text-rosesoft-300 sm:mx-4">
+            <p className="mx-2 mt-2 w-[calc(100%-1rem)] max-w-[56rem] self-center rounded-2xl border border-rosesoft-300/25 bg-rosesoft-300/10 px-3.5 py-2 text-[13px] text-rosesoft-300 sm:mx-3">
               {messagesError
                 ? tr(
                     `Could not load your chat history: ${messagesError}`,
@@ -1784,351 +2022,289 @@ export default function AIChat({
 
           {/* Scrollable Message Transcript (only this container scrolls) */}
           <div className="relative flex min-h-0 flex-1 flex-col">
-          <div
-            ref={transcriptRef}
-            onScroll={handleTranscriptScroll}
-            onWheel={cancelProgrammaticScrollGuard}
-            onTouchMove={cancelProgrammaticScrollGuard}
-            onPointerDown={cancelProgrammaticScrollGuard}
-            data-testid="chat-transcript"
-            role="region"
-            aria-label={t('chat.conversation')}
-            tabIndex={0}
-            className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3 py-3 focus-visible:-outline-offset-2! sm:px-6"
-          >
-            {sortedMessages.length === 0 && !loading && (
-              <div className="py-2 text-center">
-                <EmptyState
-                  icon={<IconChat className="h-5 w-5" />}
-                    title={tr(
-                      'How are you feeling right now?',
-                      'এখন আপনি কেমন অনুভব করছেন?',
-                    )}
-                  body={tr(
-                    "Whether it's a panic wave, anxious thoughts, or a heavy low-energy day, take one slow step here.",
-                    'প্যানিকের ঢেউ, উদ্বেগের ভাবনা, বা ভারী কম-শক্তির দিন — যাই হোক, এখানে একটি ধীর পদক্ষেপ নিন।',
-                  )}
-                />
-                {canSend && (
-                  <div className="mx-auto mt-2 max-w-lg space-y-3 text-left">
-                    {STARTER_GROUPS.map((grp) => (
-                      <div key={grp.group[0]}>
-                        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-mist-600">
-                          {tr(grp.group[0], grp.group[1])}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {grp.items.map((s) => (
-                            <button
-                              key={s[0]}
-                              type="button"
-                              onClick={() => applyStarter(tr(s[0], s[1]))}
-                              className="min-h-11 rounded-full border border-glow-400/25 bg-glow-500/10 px-3.5 text-xs font-medium text-glow-300 hover:bg-glow-500/20"
-                            >
-                              {tr(s[0], s[1])}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {loading && sortedMessages.length === 0 && (
-                <div
-                  role="status"
-                  aria-label={tr(
-                    'Loading your conversation',
-                    'আপনার কথোপকথন লোড হচ্ছে',
-                  )}
-                  className="space-y-3 py-4"
-                >
-                <SkeletonCard lines={2} />
-                <SkeletonCard lines={3} />
-              </div>
-            )}
-
-            {sortedMessages.map((m, msgIndex) => {
-              const isSpeakingThis = speakingId === m.id;
-              const isLastAssistant =
-                  m.role === 'assistant' &&
-                  msgIndex === sortedMessages.length - 1;
-              const lastUserText = [...sortedMessages]
-                .slice(0, msgIndex)
-                .reverse()
-                .find((x) => x.role === 'user')?.content;
-              return (
-                <div
-                  key={m.id}
-                  className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-[92%] sm:max-w-[85%] rounded-3xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere ${
-                      m.role === 'user'
-                        ? 'rounded-br-lg border border-glow-400/30 bg-glow-500/15 text-mist-50'
-                        : 'rounded-bl-lg border border-night-700/60 bg-night-900/70 text-mist-100'
-                    }`}
-                  >
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                      {m.role === 'user'
-                        ? tr('You', 'আপনি')
-                          : replySourceHeader(m, tr)}
-                    </p>
-                    {/* Trim so leading blank lines from a model reply do
-                        not leave an empty gap at the top of the bubble. */}
-                    {m.content.trim()}
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                      {m.role === 'assistant' ? (
-                        <div className="flex items-center gap-3">
-                          {speechSupported && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                  isSpeakingThis
-                                    ? stopSpeaking()
-                                    : speak(m.content, m.id)
-                              }
-                                className="inline-flex min-h-9 items-center gap-1 px-1 text-xs font-medium text-glow-300 hover:text-glow-400"
-                              aria-label={
-                                isSpeakingThis
-                                  ? tr('Stop spoken reply', 'বলা উত্তর থামান')
-                                    : tr(
-                                        'Listen to this reply',
-                                        'এই উত্তরটি শুনুন',
-                                      )
-                              }
-                            >
-                              <IconSpeaker className="h-3.5 w-3.5" />
-                                {isSpeakingThis
-                                  ? tr('Stop', 'থামান')
-                                  : tr('Listen', 'শুনুন')}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => copyMessage(m.id, m.content)}
-                              className="inline-flex min-h-9 items-center px-1 text-xs font-medium text-mist-500 hover:text-mist-100"
-                          >
-                              {copiedId === m.id
-                                ? tr('Copied', 'কপি হয়েছে')
-                                : tr('Copy', 'কপি করুন')}
-                          </button>
-                          {isLastAssistant && lastUserText && (
-                            <button
-                              type="button"
-                              disabled={sending}
-                              onClick={() =>
-                                  void sendWithOverride(
-                                    lastUserText,
-                                    undefined,
-                                    {
-                                  skipUserRecord: true,
-                                    },
-                                  )
-                              }
-                                className="inline-flex min-h-9 items-center px-1 text-xs font-medium text-mist-500 hover:text-mist-100 disabled:opacity-50"
-                            >
-                              {tr('Regenerate', 'আবার তৈরি করুন')}
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <span />
+            <div
+              ref={transcriptRef}
+              onScroll={handleTranscriptScroll}
+              onWheel={cancelProgrammaticScrollGuard}
+              onTouchMove={cancelProgrammaticScrollGuard}
+              onPointerDown={cancelProgrammaticScrollGuard}
+              data-testid="chat-transcript"
+              role="region"
+              aria-label={t('chat.conversation')}
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:-outline-offset-2! sm:px-6 sm:py-3"
+            >
+              <div className="mx-auto w-full max-w-[56rem] space-y-3">
+                {sortedMessages.length === 0 && !loading && (
+                  <div className="py-2 text-center">
+                    <EmptyState
+                      icon={<IconChat className="h-5 w-5" />}
+                      title={tr(
+                        'How are you feeling right now?',
+                        'এখন আপনি কেমন অনুভব করছেন?',
                       )}
-                      <div
-                        className={`flex items-center gap-1 text-[10px] uppercase tracking-wide ${
-                            m.role === 'user'
-                              ? 'text-glow-300/70'
-                              : 'text-mist-600'
-                        }`}
-                      >
-                          <span>
-                            {formatDateTime(m.timestamp ?? m.createdAt)}
-                          </span>
-                          {m.role === 'user' ? (
-                            <IconSent className="h-3 w-3 opacity-70" />
-                          ) : null}
+                      body={tr(
+                        "One slow step at a time.",
+                        'একবারে একটি ধীর ধাপ।',
+                      )}
+                    />
+                    {canSend && (
+                      <div className="mx-auto mt-2 max-w-lg space-y-3 text-left">
+                        {STARTER_GROUPS.map((grp) => (
+                          <div key={grp.group[0]}>
+                            <p className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-mist-600">
+                              {tr(grp.group[0], grp.group[1])}
+                            </p>
+                            <div className="flex flex-wrap gap-1">
+                              {grp.items.map((s) => (
+                                <button
+                                  key={s[0]}
+                                  type="button"
+                                  onClick={() => applyStarter(tr(s[0], s[1]))}
+                                  className="min-h-11 rounded-full border border-glow-400/25 bg-glow-500/10 px-3.5 text-[13px] font-medium text-glow-300 hover:bg-glow-500/20"
+                                >
+                                  {tr(s[0], s[1])}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-
-            {sending && pendingUserText && (
-                <div
-                  className="flex justify-end"
-                  data-testid="pending-user-message"
-                >
-                <div className="max-w-[92%] sm:max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg bg-glow-400/90 px-4 py-3 text-sm text-on-accent opacity-80">
-                  {pendingUserText}
-                </div>
-              </div>
-            )}
-
-            {sending && streamedText && !replySaved && (
-                <div
-                  className="flex justify-start"
-                  data-testid="streaming-reply"
-                >
-                <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                      {attemptModel?.label ??
-                        (provider === 'own-key'
-                          ? ownModel
-                          : tr('Reflection companion', 'ভাবনার সঙ্গী'))}
-                  </p>
-                  {streamedText.trim()}
-                </div>
-              </div>
-            )}
-
-            {sending && !streamedText && (
-              <div className="flex justify-start">
-                  <div className="flex items-center gap-2.5 rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm text-mist-500">
-                  <TypingIndicator />
-                    <span role="status" className="text-xs">
-                      {provider === 'keyless' &&
-                      activeKeyless.backend === 'local'
-                        ? tr(
-                            'Offline CBT Guide is preparing a reply on this device…',
-                            'Offline CBT Guide এই ডিভাইসেই উত্তর তৈরি করছে…',
-                          )
-                        : tr(
-                            `Thinking with ${
-                              provider === 'keyless'
-                                ? (attemptModel?.label ?? activeKeyless.label)
-                                : ownModel
-                            }…`,
-                            `${
-                              provider === 'keyless'
-                                ? (attemptModel?.label ?? activeKeyless.label)
-                                : ownModel
-                            } দিয়ে ভাবছি…`,
                     )}
-                  </span>
-                </div>
-              </div>
-            )}
+                  </div>
+                )}
 
-            {unsavedReply && !sending && (
-              <>
-                {!unsavedReply.userSaved && !unsavedReply.skipUserRecord && (
-                    <div
-                      className="flex justify-end"
-                      data-testid="unsaved-user-message"
+                {loading && sortedMessages.length === 0 && (
+                  <div
+                    role="status"
+                    aria-label={tr(
+                      'Loading your conversation',
+                      'আপনার কথোপকথন লোড হচ্ছে',
+                    )}
+                    className="space-y-3 py-4"
+                  >
+                    <SkeletonCard lines={2} />
+                    <SkeletonCard lines={3} />
+                  </div>
+                )}
+
+                {hiddenCount > 0 && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((n) => n + 100)}
+                      className="min-h-11 rounded-full border border-night-700 px-4 text-[13px] font-medium text-mist-300 hover:text-mist-50"
                     >
-                    <div className="max-w-[92%] sm:max-w-[85%] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-sm text-mist-50">
-                      {unsavedReply.userText}
+                      {tr(
+                        `Show earlier messages (${hiddenCount} more)`,
+                        `আগের বার্তাগুলো দেখুন (আরও ${hiddenCount}টি)`,
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {renderedMessages.map((m) => {
+                  const isLast =
+                    m.id === sortedMessages[sortedMessages.length - 1]?.id;
+                  return (
+                    <ChatMessageBubble
+                      key={m.id}
+                      message={m}
+                      isSpeaking={speakingId === m.id}
+                      copied={copiedId === m.id}
+                      speechSupported={speechSupported}
+                      regenerateText={isLast ? regenerateText : undefined}
+                      sending={isLast ? sending : undefined}
+                      onSpeakToggle={speakToggle}
+                      onCopy={copyMessage}
+                      onRegenerate={
+                        isLast
+                          ? (text) =>
+                              void sendWithOverride(text, undefined, {
+                                skipUserRecord: true,
+                              })
+                          : undefined
+                      }
+                    />
+                  );
+                })}
+
+                {sending && pendingUserText && (
+                  <div
+                    className="flex justify-end"
+                    data-testid="pending-user-message"
+                  >
+                    <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] whitespace-pre-wrap rounded-3xl rounded-br-lg bg-glow-400/90 px-4 py-3 text-base leading-[1.6] text-on-accent opacity-80">
+                      {pendingUserText}
                     </div>
                   </div>
                 )}
+
+                {sending && streamedText && !replySaved && (
                   <div
                     className="flex justify-start"
-                    data-testid="unsaved-reply"
+                    data-testid="streaming-reply"
                   >
-                  <div className="max-w-[92%] sm:max-w-[85%] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-mist-500">
-                        {replySourceHeader(unsavedReply, tr)}
-                    </p>
-                    {unsavedReply.reply.trim()}
+                    <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
+                      <p className="mb-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-mist-500">
+                        {attemptModel?.label ??
+                          (provider === 'own-key'
+                            ? ownModel
+                            : tr('Reflection companion', 'ভাবনার সঙ্গী'))}
+                      </p>
+                      {streamedText.trim()}
+                    </div>
                   </div>
-                </div>
-                <div
-                  role="alert"
-                  className="rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-xs text-rosesoft-300"
-                >
-                  <p className="font-semibold">{t('chat.unsavedTitle')}</p>
-                    <p className="mt-0.5 leading-relaxed">
-                      {t('chat.unsavedBody')}
-                    </p>
-                  <button
-                    type="button"
-                    disabled={savingUnsaved}
-                    onClick={() => void retrySaveUnsaved()}
-                    className="mt-2 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 py-1.5 font-semibold text-glow-300 disabled:opacity-50"
-                  >
-                      {savingUnsaved
-                        ? t('chat.savingReply')
-                        : t('chat.retrySave')}
-                  </button>
-                </div>
-              </>
-            )}
+                )}
 
-              {sending &&
-                slowReply &&
-                !(streamedText && provider === 'own-key') && (
-              <div className="flex justify-start">
-                <div className="max-w-[92%] sm:max-w-[85%]">
-                  <SlowReplyNotice
-                    writing={Boolean(streamedText)}
-                    {...(provider === 'keyless'
-                      ? {
-                          onRetry:
-                            nextFallbackModel.backend !== 'local'
-                              ? () => retrySlowReply(nextFallbackModel.id)
-                              : undefined,
-                          retryLabel: tr(
-                            `Retry with ${nextFallbackModel.label}`,
-                            `${nextFallbackModel.label} দিয়ে আবার চেষ্টা করুন`,
-                          ),
-                              onOffline: () =>
-                                retrySlowReply('local:cbt-coach'),
-                        }
-                      : {})}
-                  />
-                </div>
+                {sending && !streamedText && (
+                  <div className="flex justify-start">
+                    <div className="flex items-center gap-2.5 rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm text-mist-500">
+                      <TypingIndicator />
+                      <span role="status" className="text-[13px]">
+                        {provider === 'keyless' &&
+                        activeKeyless.backend === 'local'
+                          ? tr(
+                              'Offline CBT Guide is preparing a reply on this device…',
+                              'Offline CBT Guide এই ডিভাইসেই উত্তর তৈরি করছে…',
+                            )
+                          : tr(
+                              `Thinking with ${
+                                provider === 'keyless'
+                                  ? (attemptModel?.label ?? activeKeyless.label)
+                                  : ownModel
+                              }…`,
+                              `${
+                                provider === 'keyless'
+                                  ? (attemptModel?.label ?? activeKeyless.label)
+                                  : ownModel
+                              } দিয়ে ভাবছি…`,
+                            )}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {unsavedReply && !sending && (
+                  <>
+                    {!unsavedReply.userSaved &&
+                      !unsavedReply.skipUserRecord && (
+                        <div
+                          className="flex justify-end"
+                          data-testid="unsaved-user-message"
+                        >
+                          <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] whitespace-pre-wrap rounded-3xl rounded-br-lg border border-glow-400/30 bg-glow-500/15 px-4 py-3 text-base leading-[1.6] text-mist-50">
+                            {unsavedReply.userText}
+                          </div>
+                        </div>
+                      )}
+                    <div
+                      className="flex justify-start"
+                      data-testid="unsaved-reply"
+                    >
+                      <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem] rounded-3xl rounded-bl-lg border border-night-700/60 bg-night-900/70 px-4 py-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere text-mist-100">
+                        <p className="mb-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-mist-500">
+                          {replySourceHeader(unsavedReply, tr)}
+                        </p>
+                        {unsavedReply.reply.trim()}
+                      </div>
+                    </div>
+                    <div
+                      role="alert"
+                      className="rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-[13px] text-rosesoft-300"
+                    >
+                      <p className="font-semibold">{t('chat.unsavedTitle')}</p>
+                      <p className="mt-0.5 leading-relaxed">
+                        {t('chat.unsavedBody')}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={savingUnsaved}
+                        onClick={() => void retrySaveUnsaved()}
+                        className="mt-2 rounded-xl border border-glow-400/40 bg-glow-500/15 px-3 py-1.5 font-semibold text-glow-300 disabled:opacity-50"
+                      >
+                        {savingUnsaved
+                          ? t('chat.savingReply')
+                          : t('chat.retrySave')}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {sending &&
+                  slowReply &&
+                  !(streamedText && provider === 'own-key') && (
+                    <div className="flex justify-start">
+                      <div className="max-w-[94%] sm:max-w-[82%] lg:max-w-[44rem]">
+                        <SlowReplyNotice
+                          writing={Boolean(streamedText)}
+                          {...(provider === 'keyless'
+                            ? {
+                                onRetry:
+                                  nextFallbackModel.backend !== 'local'
+                                    ? () => retrySlowReply(nextFallbackModel.id)
+                                    : undefined,
+                                retryLabel: tr(
+                                  `Retry with ${nextFallbackModel.label}`,
+                                  `${nextFallbackModel.label} দিয়ে আবার চেষ্টা করুন`,
+                                ),
+                                onOffline: () =>
+                                  retrySlowReply('local:cbt-coach'),
+                              }
+                            : {})}
+                        />
+                      </div>
+                    </div>
+                  )}
               </div>
+            </div>
+            <div aria-live="polite" aria-atomic="true" className="sr-only">
+              {liveReply}
+            </div>
+            {showNewMessagePill && (
+              <button
+                type="button"
+                onClick={jumpToLatest}
+                data-testid="new-message-pill"
+                className="absolute bottom-3 left-1/2 z-10 min-h-11 -translate-x-1/2 rounded-full border border-glow-400/50 bg-night-900/95 px-4 py-2 text-[13px] font-semibold text-glow-300 shadow-lg hover:bg-night-800"
+              >
+                {tr('New message ↓', 'নতুন বার্তা ↓')}
+              </button>
             )}
-          </div>
-          <div aria-live="polite" aria-atomic="true" className="sr-only">
-            {liveReply}
-          </div>
-          {showNewMessagePill && (
-            <button
-              type="button"
-              onClick={jumpToLatest}
-              data-testid="new-message-pill"
-              className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-glow-400/50 bg-night-900/95 px-4 py-2 text-xs font-semibold text-glow-300 shadow-lg hover:bg-night-800"
-            >
-              {tr('New message ↓', 'নতুন বার্তা ↓')}
-            </button>
-          )}
           </div>
 
           {/* Mobile Quick Prompts Drawer (when toggled) */}
           {showPrompts && (
-            <div className="border-t border-night-700/70 bg-night-950/80 px-3 py-2.5 lg:hidden">
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-mist-500">
-                  {t('chat.quickPrompts')}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowPrompts(false)}
-                  className="text-xs text-glow-300"
-                >
-                  {tr('Close', 'বন্ধ করুন')}
-                </button>
-              </div>
-              <div
-                role="region"
-                aria-label={t('chat.quickPrompts')}
-                tabIndex={0}
-                className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto"
-              >
-                {STARTER_GROUPS.flatMap((g) => g.items).map((s) => (
+            <div className="border-t border-night-700/70 bg-night-950/80 px-2 py-2 sm:px-3">
+              <div className="mx-auto w-full max-w-[56rem]">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-[13px] font-semibold uppercase tracking-wider text-mist-500">
+                    {t('chat.quickPrompts')}
+                  </span>
                   <button
-                    key={s[0]}
                     type="button"
-                    onClick={() => applyStarter(tr(s[0], s[1]))}
-                    className="min-h-11 rounded-full border border-glow-400/25 bg-glow-500/10 px-3.5 text-xs text-glow-300"
+                    onClick={() => setShowPrompts(false)}
+                    className="min-h-11 px-2 text-[13px] font-medium text-glow-300"
                   >
-                    {tr(s[0], s[1])}
+                    {tr('Close', 'বন্ধ করুন')}
                   </button>
-                ))}
+                </div>
+                <div
+                  role="region"
+                  aria-label={t('chat.quickPrompts')}
+                  className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto"
+                >
+                  {STARTER_GROUPS.flatMap((g) => g.items).map((s) => (
+                    <button
+                      key={s[0]}
+                      type="button"
+                      onClick={() => applyStarter(tr(s[0], s[1]))}
+                      className="min-h-11 rounded-full border border-glow-400/25 bg-glow-500/10 px-3.5 text-[13px] text-glow-300"
+                    >
+                      {tr(s[0], s[1])}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
@@ -2138,7 +2314,7 @@ export default function AIChat({
             <p
               role="status"
               data-testid="auto-route-notice"
-              className="mx-3 mb-2 rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-xs leading-relaxed text-mist-300 sm:mx-4"
+              className="mx-2 mb-2 w-[calc(100%-1rem)] max-w-[56rem] self-center rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-mist-300 sm:mx-3"
             >
               {routeNotice}
             </p>
@@ -2149,7 +2325,7 @@ export default function AIChat({
           {error && (
             <div
               role="alert"
-              className="mx-3 mb-2 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-xs text-rosesoft-300 sm:mx-4"
+              className="mx-2 mb-2 w-[calc(100%-1rem)] max-w-[56rem] self-center rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3.5 py-2.5 text-[13px] text-rosesoft-300 sm:mx-3"
             >
               <p className="leading-relaxed">{error}</p>
               {provider === 'own-key' && failedDraft && (
@@ -2166,6 +2342,16 @@ export default function AIChat({
             </div>
           )}
 
+          {voiceNotice && (
+            <p
+              role="status"
+              data-testid="voice-notice"
+              className="mx-2 mb-2 w-[calc(100%-1rem)] max-w-[56rem] self-center rounded-2xl border border-night-700/70 bg-night-900/80 px-3.5 py-2.5 text-[13px] leading-relaxed text-mist-300 sm:mx-3"
+            >
+              {voiceNotice}
+            </p>
+          )}
+
           <PanicShortcutBar
             contact={panicContact}
             crisisEmphasis={crisisEmphasis}
@@ -2174,18 +2360,41 @@ export default function AIChat({
             onPanic={onPanic}
           />
 
-          {/* Compact Composer */}
-          <div className="border-t border-night-700/70 bg-night-950/75 p-2 sm:p-2.5 rounded-b-3xl">
-            <div className="flex w-full min-w-0 items-end gap-2">
+          {/* Compact composer: prompts / mic / voice-replies are 44px icon
+              actions in the same row; no caption row underneath (the model
+              is already named in the toolbar selector). Status that used
+              to sit in the caption is announced via a polite live region,
+              and the character count appears only near the keyless limit. */}
+          <div className="rounded-b-3xl border-t border-night-700/70 bg-night-950/75 p-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:p-2.5">
+            <div className="mx-auto flex w-full max-w-[56rem] min-w-0 items-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowPrompts((v) => !v)}
+                aria-expanded={showPrompts}
+                aria-label={tr('Prompts', 'প্রম্পট')}
+                title={tr('Prompts', 'প্রম্পট')}
+                className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl border ${
+                  showPrompts
+                    ? 'border-glow-400/50 bg-glow-500/20 text-glow-300'
+                    : 'border-night-700 text-mist-500 hover:text-mist-100'
+                }`}
+              >
+                <IconSpark className="h-5 w-5" />
+              </button>
               <button
                 type="button"
                 onClick={toggleListening}
                 disabled={sending || !canSend || !voiceSupported}
                 aria-pressed={listening}
                 aria-label={
-                  listening
-                    ? tr('Stop voice input', 'ভয়েস ইনপুট থামান')
-                    : tr('Start voice input', 'ভয়েস ইনপুট শুরু করুন')
+                  !voiceSupported
+                    ? tr(
+                        'Voice input is not available in this browser',
+                        'এই ব্রাউজারে ভয়েস ইনপুট পাওয়া যাচ্ছে না',
+                      )
+                    : listening
+                      ? tr('Stop voice input', 'ভয়েস ইনপুট থামান')
+                      : tr('Start voice input', 'ভয়েস ইনপুট শুরু করুন')
                 }
                 title={
                   voiceSupported
@@ -2205,6 +2414,12 @@ export default function AIChat({
               >
                 <IconMic className="h-5 w-5" />
               </button>
+              <span id="chat-composer-hint" className="sr-only">
+                {tr(
+                  'Enter to send, Shift+Enter for a new line.',
+                  'পাঠাতে Enter, নতুন লাইনের জন্য Shift+Enter।',
+                )}
+              </span>
               <textarea
                 ref={composerRef}
                 rows={1}
@@ -2220,10 +2435,7 @@ export default function AIChat({
                     void sendWithOverride();
                   }
                 }}
-                placeholder={tr(
-                  "Write what's on your mind…",
-                  'মনে যা আছে লিখুন…',
-                )}
+                placeholder={tr('Write here…', 'এখানে লিখুন…')}
                 enterKeyHint="send"
                 // Not disabled while sending: disabling the focused
                 // textarea closes the mobile keyboard and the layout
@@ -2231,8 +2443,59 @@ export default function AIChat({
                 // is guarded in sendWithOverride.
                 disabled={!canSend}
                 aria-label={tr('Chat message', 'চ্যাট বার্তা')}
-                className="!w-auto min-w-0 flex-1 resize-none overflow-y-auto !rounded-2xl !py-2.5 max-h-32 text-sm"
+                aria-describedby="chat-composer-hint"
+                className="!w-auto min-h-11 min-w-20 flex-1 resize-none overflow-y-auto !rounded-2xl !px-3 !py-2.5 max-h-32 text-base leading-snug"
               />
+              {input.length > 6000 && (
+                <span className="shrink-0 self-center text-[13px] text-mist-500">
+                  {input.length}/8000
+                </span>
+              )}
+              {speechSupported && (
+                <button
+                  type="button"
+                  aria-pressed={speakReplies}
+                  aria-label={
+                    speakReplies
+                      ? tr('Voice replies on', 'ভয়েস উত্তর চালু')
+                      : tr('Voice replies off', 'ভয়েস উত্তর বন্ধ')
+                  }
+                  title={
+                    speakReplies
+                      ? tr('Voice replies on', 'ভয়েস উত্তর চালু')
+                      : tr('Voice replies off', 'ভয়েস উত্তর বন্ধ')
+                  }
+                  onClick={() => {
+                    if (speakReplies) stopSpeaking();
+                    else if (speechSupported) checkVoice();
+                    setSpeakReplies(!speakReplies);
+                  }}
+                  className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-2xl border ${
+                    speakReplies
+                      ? 'border-glow-400/50 bg-glow-500/20 text-glow-300'
+                      : 'border-night-700 text-mist-500 hover:text-mist-100'
+                  }`}
+                >
+                  <IconSpeaker className="h-5 w-5" />
+                  {speakReplies && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-glow-400"
+                    />
+                  )}
+                </button>
+              )}
+              {speakingId && (
+                <button
+                  type="button"
+                  onClick={stopSpeaking}
+                  aria-label={tr('Stop audio', 'অডিও থামান')}
+                  title={tr('Stop audio', 'অডিও থামান')}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-rosesoft-300/40 text-rosesoft-300"
+                >
+                  <IconClose className="h-5 w-5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void sendWithOverride()}
@@ -2250,69 +2513,23 @@ export default function AIChat({
                 )}
               </button>
             </div>
-
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-mist-600">
-              <div className="flex flex-wrap items-center gap-2">
-                {speechSupported && (
-                  <button
-                    type="button"
-                    aria-pressed={speakReplies}
-                    onClick={() => {
-                      if (speakReplies) stopSpeaking();
-                      setSpeakReplies(!speakReplies);
-                    }}
-                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${
-                      speakReplies
-                        ? 'border-glow-400/50 bg-glow-500/20 text-glow-300'
-                        : 'border-night-700 text-mist-500 hover:text-mist-100'
-                    }`}
-                  >
-                    <IconSpeaker className="h-3 w-3" />
-                    {speakReplies
-                      ? tr('Voice replies on', 'ভয়েস উত্তর চালু')
-                      : tr('Voice replies off', 'ভয়েস উত্তর বন্ধ')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowPrompts((v) => !v)}
-                  className="inline-flex min-h-11 items-center rounded-full border border-night-700 px-3 text-xs font-medium text-mist-500 hover:text-mist-100 lg:hidden"
-                >
-                  {tr('Prompts', 'প্রম্পট')}
-                </button>
-                {speakingId && (
-                  <button
-                    type="button"
-                    onClick={stopSpeaking}
-                    className="min-h-11 rounded-full border border-rosesoft-300/40 px-3 text-xs font-medium text-rosesoft-300"
-                  >
-                    {tr('Stop audio', 'অডিও থামান')}
-                  </button>
-                )}
-              </div>
-              <span className="truncate" role="status">
-                {listening
+            <span role="status" className="sr-only">
+              {listening
+                ? tr('Listening… tap mic to stop', 'শুনছি… থামাতে মাইকে চাপ দিন')
+                : provider === 'keyless' && activeKeyless.backend === 'local'
                   ? tr(
-                      'Listening… tap mic to stop',
-                      'শুনছি… থামাতে মাইকে চাপ দিন',
+                      'Offline CBT Guide · on-device, not AI',
+                      'Offline CBT Guide · ডিভাইসেই, AI নয়',
                     )
-                  : provider === 'keyless' && activeKeyless.backend === 'local'
+                  : provider === 'keyless' && !browserOnline
                     ? tr(
-                        'Offline CBT Guide · on-device, not AI',
-                        'Offline CBT Guide · ডিভাইসেই, AI নয়',
+                        'Offline — Offline CBT Guide will reply',
+                        'অফলাইন — Offline CBT Guide উত্তর দেবে',
                       )
-                    : provider === 'keyless' && !browserOnline
-                      ? tr(
-                          'Offline — Offline CBT Guide will reply',
-                          'অফলাইন — Offline CBT Guide উত্তর দেবে',
-                        )
-                  : provider === 'keyless'
-                        ? `Keyless AI · ${activeKeyless.label}${
-                            input.length > 6000 ? ` · ${input.length}/8000` : ''
-                          }`
-                        : `OpenRouter · ${ownModel}`}
-              </span>
-            </div>
+                    : provider === 'keyless'
+                      ? `Keyless AI · ${activeKeyless.label}`
+                      : `OpenRouter · ${ownModel}`}
+            </span>
           </div>
         </div>
 
@@ -2322,76 +2539,75 @@ export default function AIChat({
             viewports its content was squeezed/clipped at the bottom instead
             of the rail scrolling to reveal it. */}
         {showRail && (
-        <aside
-          aria-label={t('chat.supportPanel')}
-          tabIndex={0}
-          className="hidden min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pr-1 lg:flex"
-        >
-          <Card className="shrink-0 !p-4">
-            <h2 className="mb-1.5 font-display text-base text-mist-50">
-              {tr('Quick support', 'দ্রুত সহায়তা')}
-            </h2>
-            <p className="mb-3 text-xs leading-relaxed text-mist-500">
-              {tr(
-                'If reading or typing feels hard right now, switch straight to calming actions.',
-                'এখন পড়া বা টাইপ করা কঠিন লাগলে সরাসরি শান্ত করার কাজে যান।',
-              )}
-            </p>
-            <div className="space-y-2">
-              {onPanic && (
-                <button
-                  type="button"
-                  onClick={onPanic}
-                  className="flex w-full items-center gap-2.5 rounded-2xl border border-glow-400/30 bg-glow-500/15 px-3 py-2.5 text-left text-xs font-semibold text-glow-300 hover:bg-glow-500/25"
-                >
-                  <IconGround className="h-4 w-4 shrink-0" />
-                  {tr('Open Calm Space & Games', 'শান্ত জায়গা ও গেম খুলুন')}
-                </button>
-              )}
-              {onEmergency && (
-                <button
-                  type="button"
-                  onClick={onEmergency}
-                  className="flex w-full items-center gap-2.5 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3 py-2.5 text-left text-xs font-semibold text-rosesoft-300 hover:bg-rosesoft-300/20"
-                >
-                  <IconHeart className="h-4 w-4 shrink-0" />
+          <aside
+            aria-label={t('chat.supportPanel')}
+            className="hidden min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pr-1 lg:flex"
+          >
+            <Card className="shrink-0 !p-4">
+              <h2 className="mb-1.5 font-display text-base text-mist-50">
+                {tr('Quick support', 'দ্রুত সহায়তা')}
+              </h2>
+              <p className="mb-3 text-[13px] leading-relaxed text-mist-500">
+                {tr(
+                  'Hard to type? Try calming actions.',
+                  'টাইপ করা কঠিন? শান্ত করার কাজ দেখুন।',
+                )}
+              </p>
+              <div className="space-y-2">
+                {onPanic && (
+                  <button
+                    type="button"
+                    onClick={onPanic}
+                    className="flex w-full items-center gap-2.5 rounded-2xl border border-glow-400/30 bg-glow-500/15 px-3 py-2.5 text-left text-[13px] font-semibold text-glow-300 hover:bg-glow-500/25"
+                  >
+                    <IconGround className="h-4 w-4 shrink-0" />
+                    {tr('Open Calm Space & Games', 'শান্ত জায়গা ও গেম খুলুন')}
+                  </button>
+                )}
+                {onEmergency && (
+                  <button
+                    type="button"
+                    onClick={onEmergency}
+                    className="flex w-full items-center gap-2.5 rounded-2xl border border-rosesoft-300/30 bg-rosesoft-300/10 px-3 py-2.5 text-left text-[13px] font-semibold text-rosesoft-300 hover:bg-rosesoft-300/20"
+                  >
+                    <IconHeart className="h-4 w-4 shrink-0" />
                     {tr(
                       'Message Relative / Friend',
                       'আত্মীয় / বন্ধুকে বার্তা পাঠান',
                     )}
-                </button>
-              )}
-            </div>
-          </Card>
+                  </button>
+                )}
+              </div>
+            </Card>
 
-          <Card className="shrink-0 !p-4">
-            <h2 className="mb-2 font-display text-base text-mist-50">
-              {tr('Starter prompts', 'শুরুর প্রম্পট')}
-            </h2>
-            <div className="space-y-3">
-              {STARTER_GROUPS.map((grp) => (
-                <div key={grp.group[0]}>
-                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-mist-600">
-                    {tr(grp.group[0], grp.group[1])}
-                  </p>
-                  <div className="flex flex-col gap-1.5">
-                    {grp.items.map((s) => (
-                      <button
-                        key={s[0]}
-                        type="button"
-                        onClick={() => applyStarter(tr(s[0], s[1]))}
-                        className="min-h-11 rounded-xl border border-night-700/70 bg-night-950/40 px-3 py-2 text-left text-xs leading-relaxed text-mist-300 hover:border-glow-400/40 hover:text-mist-50"
-                      >
-                        {tr(s[0], s[1])}
-                      </button>
-                    ))}
+            <Card className="shrink-0 !p-4">
+              <h2 className="mb-2 font-display text-base text-mist-50">
+                {tr('Starter prompts', 'শুরুর প্রম্পট')}
+              </h2>
+              <div className="space-y-3">
+                {STARTER_GROUPS.map((grp) => (
+                  <div key={grp.group[0]}>
+                    <p className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-mist-600">
+                      {tr(grp.group[0], grp.group[1])}
+                    </p>
+                    <div className="flex flex-col gap-1.5">
+                      {grp.items.map((s) => (
+                        <button
+                          key={s[0]}
+                          type="button"
+                          onClick={() => applyStarter(tr(s[0], s[1]))}
+                          className="min-h-11 rounded-xl border border-night-700/70 bg-night-950/40 px-3 py-2 text-left text-[13px] leading-relaxed text-mist-300 hover:border-glow-400/40 hover:text-mist-50"
+                        >
+                          {tr(s[0], s[1])}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-            <SafetyNote compact />
-          </Card>
-        </aside>
+                ))}
+              </div>
+              <SafetyNote compact />
+            </Card>
+          </aside>
         )}
       </div>
     </Screen>

@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { Card, Field, LogoMark, PrimaryButton, SafetyNote } from './ui';
 import { useLanguage } from '../i18n/LanguageContext';
 import AppFooter from './AppFooter';
+import { readAuthPersistenceChoice } from '../lib/authPersistence';
 
 type Mode = 'signin' | 'signup' | 'reset';
 
@@ -34,6 +35,11 @@ export default function AuthScreen({
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Remember-me (LOCAL persistence) vs shared-device (SESSION only).
+  // Defaults to this device's last choice; never gates guest help.
+  const [rememberMe, setRememberMe] = useState(
+    () => readAuthPersistenceChoice() !== 'session',
+  );
 
   const changeMode = (next: Mode) => {
     // Never carry a revealed password across auth modes.
@@ -51,8 +57,10 @@ export default function AuthScreen({
     }
     setBusy(true);
     try {
-      if (mode === 'signin') await signIn(email.trim(), password);
-      else if (mode === 'signup') await signUp(email.trim(), password, nickname.trim());
+      if (mode === 'signin')
+        await signIn(email.trim(), password, { rememberMe });
+      else if (mode === 'signup')
+        await signUp(email.trim(), password, nickname.trim(), { rememberMe });
       else {
         await resetPassword(email.trim());
         setInfo(t('auth.resetSent'));
@@ -69,7 +77,7 @@ export default function AuthScreen({
     setInfo('');
     setBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle({ rememberMe });
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.somethingWrong'));
     } finally {
@@ -84,13 +92,13 @@ export default function AuthScreen({
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-5 py-12">
+    <div className="min-h-[calc(100dvh-3.75rem)] flex flex-col items-center justify-center px-5 py-12">
       <div className="w-full max-w-sm rise-in">
         <div className="text-center mb-9">
           <div className="flex justify-center mb-5">
             <LogoMark size="lg" />
           </div>
-          <p className="text-[11px] uppercase tracking-[0.22em] text-glow-400/80 mb-2 font-medium">
+          <p className="text-[11px] uppercase tracking-[0.22em] text-glow-400 mb-2 font-medium">
             {t('auth.tagline')}
           </p>
           <h1 className="font-display text-3xl text-mist-50 font-medium">
@@ -167,6 +175,33 @@ export default function AuthScreen({
                   </button>
                 </div>
               </Field>
+            )}
+            {mode !== 'reset' && (
+              <div className="mb-3">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-mist-300">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-5 w-5 shrink-0"
+                  />
+                  {tr(
+                    'Remember me on this device',
+                    'এই ডিভাইসে আমাকে মনে রাখুন',
+                  )}
+                </label>
+                <p className="mt-0.5 text-xs leading-relaxed text-mist-500">
+                  {rememberMe
+                    ? tr(
+                        'Stay signed in here. Uncheck on shared devices.',
+                        'এখানে সাইন-ইন থাকুন। ভাগ করা ডিভাইসে আনচেক করুন।',
+                      )
+                    : tr(
+                        'Shared device: signed out when tab closes. Panic Mode & helplines always work.',
+                        'ভাগ করা ডিভাইস: ট্যাব বন্ধ হলেই সাইন-আউট। Panic Mode ও হেল্পলাইন সবসময় কাজ করে।',
+                      )}
+                </p>
+              </div>
             )}
             {error && (
               <p className="text-sm text-rosesoft-300 bg-rosesoft-300/10 border border-rosesoft-300/25 rounded-2xl px-3.5 py-2.5 mb-3">
@@ -252,8 +287,8 @@ export default function AuthScreen({
             </button>
             <p className="mt-2 text-center text-xs leading-relaxed text-mist-500">
               {tr(
-                'As a guest you can use Panic Mode, breathing and grounding, calm games, helplines and hospitals, learning, chat, check-ins, your own contacts and basic settings. Anything you save stays on this device.',
-                'অতিথি হিসেবে Panic Mode, শ্বাস-প্রশ্বাস ও গ্রাউন্ডিং, শান্ত করার খেলা, হেল্পলাইন ও হাসপাতাল, শেখা, চ্যাট, চেক-ইন, নিজের কন্টাক্ট এবং সাধারণ সেটিংস ব্যবহার করতে পারবেন। যা সংরক্ষণ করবেন তা এই ডিভাইসেই থাকবে।',
+                'Guest: everything basic works. Saves stay on this device.',
+                'অতিথি: মৌলিক সবই কাজ করে। সংরক্ষণ এই ডিভাইসেই থাকে।',
               )}
             </p>
           </>

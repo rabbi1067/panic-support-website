@@ -21,6 +21,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  Timestamp,
   collection,
   deleteDoc,
   doc,
@@ -52,6 +53,8 @@ const KNOWN_COLLECTIONS = [
   'sleepLogs',
   'settings',
   'exposureSteps',
+  'routineItems',
+  'routineLog',
 ] as const;
 
 /** A minimal valid document for a collection (fixed-shape docs differ). */
@@ -61,6 +64,28 @@ function validDoc(col: string): Record<string, unknown> {
   }
   if (col === 'copingCards') {
     return { title: 'Card', steps: 'Breathe.', updatedAt: 1 };
+  }
+  if (col === 'routineItems') {
+    return {
+      id: 'doc1',
+      name: 'Morning tablet',
+      type: 'medicine',
+      times: ['08:00'],
+      food: 'after',
+      days: [],
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+  }
+  if (col === 'routineLog') {
+    return {
+      id: 'doc1',
+      itemId: 'item1',
+      scheduledFor: '2026-12-27T08:00',
+      status: 'taken',
+      at: '2026-12-27T08:05:00.000Z',
+    };
   }
   return { text: 'hello', createdAt: 1 };
 }
@@ -304,10 +329,124 @@ describe('users/{uid}/{collection}/{document}', () => {
         updatedAt: 1,
       }),
     );
+    // No per-contact field whitelist: the optional whatsapp number
+    // (SOS share) must be accepted inside the contacts array.
+    await assertSucceeds(
+      setDoc(userDoc(db, ALICE, 'settings', 'trustedContacts'), {
+        contacts: [
+          {
+            id: 'c1',
+            name: 'Mom',
+            phone: '+8801000000001',
+            whatsapp: '+8801000000009',
+            email: 'mom@example.com',
+          },
+        ],
+        updatedAt: 1,
+      }),
+    );
     const tooManySettings: Record<string, unknown> = {};
     for (let i = 0; i < 25; i += 1) tooManySettings[`k${i}`] = i;
     await assertFails(
       setDoc(userDoc(db, ALICE, 'settings', 'misc'), tooManySettings),
+    );
+  });
+
+  it('medicine/routine data is owner-only: admin and moderator cannot read it', async () => {
+    const aliceDb = verifiedDb(ALICE);
+    await assertSucceeds(
+      setDoc(
+        userDoc(aliceDb, ALICE, 'routineItems', 'doc1'),
+        validDoc('routineItems'),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        userDoc(aliceDb, ALICE, 'routineLog', 'doc1'),
+        validDoc('routineLog'),
+      ),
+    );
+    // Seed a moderator doc bypassing rules.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', 'mod@example.com'), {
+        email: 'mod@example.com',
+        uid: '',
+        displayName: '',
+        appointedBy: 'admin',
+        appointedAt: 3,
+      });
+    });
+    const modDb = dbOf(
+      testEnv.authenticatedContext('mod-uid', {
+        email: 'mod@example.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    const admin = dbOf(
+      testEnv.authenticatedContext('admin', {
+        email: 'hasan.tng33@gmail.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      }),
+    );
+    for (const other of [modDb, admin, verifiedDb(BOB)]) {
+      await assertFails(getDoc(userDoc(other, ALICE, 'routineItems', 'doc1')));
+      await assertFails(
+        getDocs(collection(other, 'users', ALICE, 'routineItems')),
+      );
+      await assertFails(getDoc(userDoc(other, ALICE, 'routineLog', 'doc1')));
+      await assertFails(
+        setDoc(
+          userDoc(other, ALICE, 'routineItems', 'doc2'),
+          validDoc('routineItems'),
+        ),
+      );
+      await assertFails(deleteDoc(userDoc(other, ALICE, 'routineItems', 'doc1')));
+    }
+  });
+
+  it('invalid medicine/routine shapes are denied', async () => {
+    const db = verifiedDb(ALICE);
+    const item = validDoc('routineItems');
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'a'), {
+        ...item,
+        name: 'x'.repeat(81),
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'b'), {
+        ...item,
+        type: 'prescription',
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'c'), { ...item, times: [] }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'd'), {
+        ...item,
+        note: 'x'.repeat(201),
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineItems', 'e'), {
+        ...item,
+        extra: true,
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineLog', 'a'), {
+        ...validDoc('routineLog'),
+        status: 'done',
+      }),
+    );
+    await assertFails(
+      setDoc(userDoc(db, ALICE, 'routineLog', 'b'), {
+        ...validDoc('routineLog'),
+        scheduledFor: 'x'.repeat(21),
+      }),
     );
   });
 });
@@ -318,7 +457,7 @@ function adminSummary(uid: string): Record<string, unknown> {
     displayName: 'Alice',
     email: 'alice@example.com',
     provider: 'password',
-    createdAt: 1,
+    createdAt: 2,
     lastActiveAt: 2,
     stats: {
       episodes: 0,
@@ -354,6 +493,20 @@ describe('adminUsers/{uid}', () => {
     const badStats = adminSummary(ALICE);
     (badStats.stats as Record<string, unknown>).episodes = -1;
     await assertFails(setDoc(doc(aliceDb, 'adminUsers', ALICE), badStats));
+    // Real activity counts can never be (re)introduced (F32/F19).
+    const realStats = adminSummary(ALICE);
+    (realStats.stats as Record<string, unknown>).faithNotes = 3;
+    await assertFails(setDoc(doc(aliceDb, 'adminUsers', ALICE), realStats));
+    // lastActiveAt may not claim activity after the join time.
+    await assertFails(
+      setDoc(doc(aliceDb, 'adminUsers', ALICE), {
+        ...adminSummary(ALICE),
+        lastActiveAt: 999,
+      }),
+    );
+    // The minimal shape (no legacy placeholders) is accepted.
+    const { lastActiveAt: _la, stats: _st, ...minimal } = adminSummary(ALICE);
+    await assertSucceeds(setDoc(doc(aliceDb, 'adminUsers', ALICE), minimal));
     await assertFails(
       setDoc(doc(aliceDb, 'adminUsers', ALICE), {
         ...adminSummary(ALICE),
@@ -497,7 +650,7 @@ async function seedModerators(...emails: string[]): Promise<void> {
 }
 
 describe('moderators/{email} and moderator powers', () => {
-  it('moderator can read adminUsers and create/update/delete siteContent', async () => {
+  it('moderator cannot read adminUsers but can create/update/delete siteContent', async () => {
     await seedModerators(MOD_EMAIL);
     const aliceDb = verifiedDb(ALICE);
     await assertSucceeds(
@@ -505,8 +658,9 @@ describe('moderators/{email} and moderator powers', () => {
     );
 
     const modDb = moderatorDb();
-    await assertSucceeds(getDoc(doc(modDb, 'adminUsers', ALICE)));
-    await assertSucceeds(getDocs(collection(modDb, 'adminUsers')));
+    // Directory is admin-only (F32/F19): no member identity/activity.
+    await assertFails(getDoc(doc(modDb, 'adminUsers', ALICE)));
+    await assertFails(getDocs(collection(modDb, 'adminUsers')));
 
     await assertSucceeds(
       setDoc(doc(modDb, 'siteContent', 'mod-note'), siteContent(MOD_UID)),
@@ -528,8 +682,11 @@ describe('moderators/{email} and moderator powers', () => {
       setDoc(doc(aliceDb, 'adminUsers', ALICE), adminSummary(ALICE)),
     );
     const modDb = moderatorDb('Mod@Example.COM');
-    await assertSucceeds(getDoc(doc(modDb, 'adminUsers', ALICE)));
+    await assertFails(getDoc(doc(modDb, 'adminUsers', ALICE)));
     await assertSucceeds(getDoc(doc(modDb, 'moderators', MOD_EMAIL)));
+    await assertSucceeds(
+      setDoc(doc(modDb, 'siteContent', 'case-note'), siteContent(MOD_UID)),
+    );
   });
 
   it('moderator cannot manage moderators, delete adminUsers, or read private data', async () => {
@@ -613,6 +770,44 @@ describe('moderators/{email} and moderator powers', () => {
     if (ownSnap.exists()) {
       throw new Error('bob@example.com moderator doc should not exist');
     }
+  });
+
+  it('expired or out-of-scope moderator grants confer no powers', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', MOD_EMAIL), {
+        ...moderatorDoc(MOD_EMAIL),
+        expiresAt: Timestamp.fromMillis(Date.now() - 60_000),
+        scopes: ['content'],
+      });
+    });
+    const expiredDb = moderatorDb();
+    await assertFails(
+      setDoc(doc(expiredDb, 'siteContent', 'note1'), siteContent(MOD_UID)),
+    );
+    // Own doc is still readable so the client can explain the expiry.
+    await assertSucceeds(getDoc(doc(expiredDb, 'moderators', MOD_EMAIL)));
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', MOD_EMAIL), {
+        ...moderatorDoc(MOD_EMAIL),
+        expiresAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+        scopes: ['something-else'],
+      });
+    });
+    await assertFails(
+      setDoc(doc(moderatorDb(), 'siteContent', 'note2'), siteContent(MOD_UID)),
+    );
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(dbOf(ctx), 'moderators', MOD_EMAIL), {
+        ...moderatorDoc(MOD_EMAIL),
+        expiresAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+        scopes: ['content'],
+      });
+    });
+    await assertSucceeds(
+      setDoc(doc(moderatorDb(), 'siteContent', 'note3'), siteContent(MOD_UID)),
+    );
   });
 
   it('admin can appoint/remove moderators and delete adminUsers; invalid moderator docs denied', async () => {

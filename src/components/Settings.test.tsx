@@ -14,6 +14,7 @@ import {
   setSyncPref,
 } from '../hooks/useSyncedSettings';
 import {
+  exportUserDataV2,
   getUserDoc,
   importUserDataV2,
   setUserDoc,
@@ -90,6 +91,7 @@ vi.mock('../hooks/useSyncedSettings', () => ({
 
 vi.mock('../lib/db', () => ({
   exportUserData: vi.fn(),
+  exportUserDataV2: vi.fn(),
   importUserDataV2: vi.fn(),
   getUserDoc: vi.fn(),
   setUserDoc: vi.fn(),
@@ -149,7 +151,23 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     }) as never);
     vi.mocked(wipeUserData).mockReset();
     vi.mocked(wipeUserData).mockResolvedValue(undefined as never);
+    vi.mocked(exportUserDataV2).mockReset();
+    vi.mocked(exportUserDataV2).mockResolvedValue({
+      schemaVersion: 2,
+      app: 'panic-support-website',
+      exportedAt: 1,
+      local: {},
+      firestore: {},
+    } as never);
     vi.mocked(importUserDataV2).mockReset();
+    vi.mocked(exportUserDataV2).mockReset();
+    vi.mocked(exportUserDataV2).mockResolvedValue({
+      schemaVersion: 2,
+      app: 'panic-support-website',
+      exportedAt: 1,
+      local: {},
+      firestore: {},
+    } as never);
   });
 
   it('gives the trusted contact fields the right phone keyboards', () => {
@@ -169,8 +187,11 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     const { container } = render(<Settings />);
 
     // Capped narrower than the shared Screen so the form column stays
-    // centred beside the sidebar on wide screens.
+    // centred beside the sidebar, growing on desktop/laptop widths so
+    // it does not float in empty space on wide screens.
     expect(container.firstElementChild?.className).toContain('!max-w-4xl');
+    expect(container.firstElementChild?.className).toContain('xl:!max-w-5xl');
+    expect(container.firstElementChild?.className).toContain('2xl:!max-w-7xl');
 
     // Sections follow the quick-jump order in a single stack. The old
     // two-column split left a blank half-page once the shorter left
@@ -602,7 +623,7 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     // Language sits with Look, before the faith opt-in.
     const language = screen.getByRole('heading', { name: 'Language · ভাষা' });
     const faith = screen.getByRole('heading', {
-      name: 'Islamic comfort content',
+      name: 'Faith & reflection choice',
     });
     expect(
       language.compareDocumentPosition(faith) &
@@ -720,8 +741,21 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     );
   });
 
-  it('guest gets sensible disabled account controls, not dead buttons', () => {
+  it('guest gets device-data controls, account-only controls stay disabled', async () => {
     authState.user = null as unknown as User;
+    localStorage.setItem('psw_guest_safety_plan', '{"steps":"breathe"}');
+    localStorage.setItem('psw_toolbox', '["notes"]');
+    localStorage.setItem('psw_language', 'en');
+    const createObjectURL = vi.fn(() => 'blob:guest-export');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectURL,
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectURL,
+      configurable: true,
+    });
     render(<Settings />);
     expect(
       screen.getByRole('switch', {
@@ -729,31 +763,134 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
       }),
     ).toBeDisabled();
     expect(screen.getByText(/Sign in to sync your key/)).toBeInTheDocument();
+    // Guest copy must not claim account storage.
     expect(
-      screen.getByRole('button', { name: 'Export all data (JSON)' }),
+      screen.getByText(/Guest data: this device only/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Stored under your account only/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Export guest data (JSON)' }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole('button', {
+        name: 'Export episodes & mood logs (CSV)',
+      }),
     ).toBeDisabled();
-    expect(screen.getByText(/browsing as a guest/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: 'Delete guest data on this device…',
+      }),
+    ).toBeEnabled();
+    expect(screen.getByText(/Guest\. Sign in to sync\./)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Delete my account permanently' }),
     ).not.toBeInTheDocument();
+
+    // Guest JSON export runs against the guest (null) scope.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Export guest data (JSON)' }),
+    );
+    await waitFor(() =>
+      expect(exportUserDataV2).toHaveBeenCalledWith(null),
+    );
+    expect(
+      await screen.findByText(/Downloaded your data as JSON/),
+    ).toBeInTheDocument();
+
+    // Guest delete wipes guest on-device stores; language stays.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Delete guest data on this device…' }),
+    );
+    expect(
+      screen.getByText(/permanently deletes the guest data saved on this device/),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('DELETE'), {
+      target: { value: 'DELETE' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Yes, delete guest data' }),
+    );
+    await waitFor(() =>
+      expect(localStorage.getItem('psw_guest_safety_plan')).toBeNull(),
+    );
+    expect(localStorage.getItem('psw_toolbox')).toBeNull();
+    expect(localStorage.getItem('psw_language')).toBe('en');
+    expect(wipeUserData).not.toHaveBeenCalled();
   });
 
-  it('Islamic comfort toggle mirrors a change from another tab', async () => {
+  it('guest export downloads guest-scope JSON without an account', async () => {
+    authState.user = null as unknown as User;
+    const createObjectURL = vi.fn(() => 'blob:guest-export');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    try {
+      render(<Settings />);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Export guest data (JSON)' }),
+      );
+      expect(
+        await screen.findByText(/Downloaded your data as JSON/, {}, { timeout: 10000 }),
+      ).toBeInTheDocument();
+      expect(exportUserDataV2).toHaveBeenCalledWith(null);
+      expect(createObjectURL).toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('guest delete-all needs DELETE and wipes guest scope only', async () => {
+    authState.user = null as unknown as User;
+    localStorage.setItem('psw_toolbox', '["notes"]');
+    localStorage.setItem('psw_toolbox_user-1', '["chat"]');
+    localStorage.setItem('psw_routine_items_guest', 'enc-guest');
+    localStorage.setItem('psw_pin_lock', '{"hash":"x"}');
+    render(<Settings />);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Delete guest data on this device…',
+      }),
+    );
+    const confirm = screen.getByRole('button', {
+      name: 'Yes, delete guest data',
+    });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('DELETE'), {
+      target: { value: 'DELETE' },
+    });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(
+      () => expect(localStorage.getItem('psw_toolbox')).toBeNull(),
+      { timeout: 10000 },
+    );
+    expect(localStorage.getItem('psw_routine_items_guest')).toBeNull();
+    // Account scope + device PIN are not guest data.
+    expect(localStorage.getItem('psw_toolbox_user-1')).toBe('["chat"]');
+    expect(localStorage.getItem('psw_pin_lock')).toBe('{"hash":"x"}');
+    expect(wipeUserData).not.toHaveBeenCalled();
+  });
+
+  it('faith chooser mirrors a change from another tab', async () => {
     render(
       <IslamicComfortProvider>
         <Settings />
       </IslamicComfortProvider>,
     );
-    const toggle = screen.getByRole('switch', {
-      name: 'Show Islamic comfort content',
-    });
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    localStorage.setItem('psw_islamic_comfort_opt_in', 'true');
-    fireEvent(
-      window,
-      new StorageEvent('storage', { key: 'psw_islamic_comfort_opt_in' }),
-    );
-    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    const islam = screen.getByRole('radio', { name: /^Islam/ });
+    const hinduism = screen.getByRole('radio', { name: /Hinduism/ });
+    // Nothing pre-selected (#350).
+    expect(islam).not.toBeChecked();
+    expect(hinduism).not.toBeChecked();
+    localStorage.setItem('psw_faith_choice', 'hinduism');
+    fireEvent(window, new StorageEvent('storage', { key: 'psw_faith_choice' }));
+    await waitFor(() => expect(hinduism).toBeChecked());
+    expect(islam).not.toBeChecked();
   });
 
   it('PIN accepts Bengali digits and stores the canonical PIN', async () => {
@@ -766,10 +903,13 @@ describe('Settings trusted contacts, messages, and safety plan UX', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Turn on PIN lock' }));
     expect(
-      await screen.findByText(/PIN lock is on for this device/),
+      // PBKDF2 setPin is intentionally slow; past findBy's 1s default.
+      await screen.findByText(/PIN lock is on for this device/, {}, {
+        timeout: 10_000,
+      }),
     ).toBeInTheDocument();
     expect(localStorage.getItem('psw_pin_lock')).toBeTruthy();
-  });
+  }, 30_000);
 });
 
 describe('appearance + language single source of truth', () => {
@@ -846,5 +986,48 @@ describe('appearance + language single source of truth', () => {
     await waitFor(() =>
       expect(screen.getByText('lang:en')).toBeInTheDocument(),
     );
+  });
+});
+
+describe('Settings account actions (own sign out / guest sign in)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    appearanceState.useReal = false;
+    authState.user = {
+      uid: 'user-1',
+      email: 'test@example.com',
+      displayName: 'Abid',
+    } as User;
+    authState.logOut.mockReset();
+    authState.logOut.mockResolvedValue(undefined);
+  });
+
+  it('signs out via AuthContext from the account card', async () => {
+    render(<Settings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(authState.logOut).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Signing out…')).toBeInTheDocument();
+  });
+
+  it('sign-out failure is shown and the button can be retried', async () => {
+    authState.logOut.mockRejectedValueOnce(new Error('offline'));
+    render(<Settings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(
+      await screen.findByText(/Sign-out did not finish/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+  });
+
+  it('guest sees a Sign in button in the account card', () => {
+    authState.user = null as unknown as User;
+    const onSignIn = vi.fn();
+    render(<Settings onSignIn={onSignIn} />);
+    expect(
+      screen.queryByRole('button', { name: /Sign out/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+    expect(authState.logOut).not.toHaveBeenCalled();
   });
 });
